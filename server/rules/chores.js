@@ -46,7 +46,11 @@ export function generateDay(ctx, day = dayKey(ctx.now())) {
         assignee_id: r.user_id, day, due_at: atLocal(day, r.due_time).toISOString(), photo_required: r.photo_required,
       });
     }
-    const pool = templates.filter((t) => t.mystery_eligible);
+    // Mystery pool: eligible chores that are NOT already on today's list, so it's never a duplicate.
+    const today = new Set(templates.filter((t) => t.recurrence && templateRunsOn(t, day)).map((t) => t.title));
+    const eligible = templates.filter((t) => t.mystery_eligible);
+    const fresh = eligible.filter((t) => !today.has(t.title));
+    const pool = fresh.length ? fresh : eligible;
     if (s.mystery_enabled && pool.length) {
       const t = pool[Math.floor(ctx.random() * pool.length)];
       const id = insertChore(ctx, {

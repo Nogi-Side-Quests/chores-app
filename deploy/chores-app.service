@@ -1,0 +1,19 @@
+# Optional systemd unit (alternative to the container). Adjust User and paths, then:
+#   sudo cp deploy/chores-app.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now chores-app
+[Unit]
+Description=Family chores app
+After=network-online.target
+
+[Service]
+User=chores
+WorkingDirectory=/opt/chores-app
+EnvironmentFile=/opt/chores-app/.env
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/chores-app/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

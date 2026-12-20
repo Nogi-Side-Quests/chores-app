@@ -1,0 +1,11 @@
+# Works with `podman compose` or `docker compose`.
+services:
+  chores:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:8080"]   # only localhost; publish through Cloudflare Tunnel / reverse proxy
+    env_file: [.env]
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data:Z
