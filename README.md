@@ -33,6 +33,8 @@ Then:
 
 To run it as a container instead: `cp .env.example .env`, edit it, then `podman compose up -d --build` (also works with `docker compose`). For a plain service there's `deploy/chores-app.service` (systemd). Pick whichever you prefer; the app doesn't care.
 
+**Running it on nogi-server behind the Cloudflare Tunnel:** see [docs/deploy-nogi-server.md](docs/deploy-nogi-server.md) for every step, with what each command does and why.
+
 ### Getting it on the phones (Android)
 
 Android only offers "Install app" and push notifications for sites served over **HTTPS**. The simplest path with what you already run: a Cloudflare Tunnel hostname (e.g. `chores.<your-domain>`) pointing at `http://localhost:8080`, and in `.env` set `COOKIE_SECURE=1` and `TRUST_PROXY=1`.
