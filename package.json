@@ -1,0 +1,23 @@
+{
+  "name": "chores-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "בית משובש — the family chores app (phone app + website + web admin panel)",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "create-admin": "node server/cli/create-admin.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.7.0",
+    "cookie-parser": "^1.4.7",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1",
+    "web-push": "^3.6.7"
+  }
+}

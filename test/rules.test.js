@@ -1,0 +1,196 @@
+process.env.TZ = 'Asia/Jerusalem';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../server/db.js';
+import { seed } from '../server/seed.js';
+import { balance, addLedger, activeBan, setSettings } from '../server/rules/core.js';
+import * as chores from '../server/rules/chores.js';
+import * as store from '../server/rules/store.js';
+import * as baby from '../server/rules/babyduty.js';
+import * as bounties from '../server/rules/bounties.js';
+import * as social from '../server/rules/social.js';
+import { weekStart } from '../server/time.js';
+
+function setup(start = '2026-12-20T08:00:00+02:00') {
+  const db = openDb(':memory:');
+  seed(db);
+  let now = new Date(start);
+  const sent = [];
+  const ctx = { db, now: () => now, random: () => 0.1, notify: (ids, m) => sent.push({ ids, ...m }) };
+  const u = Object.fromEntries(db.prepare('SELECT * FROM users').all().map((x) => [x.username, x]));
+  return { db, ctx, u, sent, setNow: (iso) => { now = new Date(iso); }, advance: (min) => { now = new Date(now.getTime() + min * 60000); } };
+}
+
+test('week starts on Saturday', () => {
+  assert.equal(weekStart('2026-12-20', 6), '2026-12-19'); // Sunday -> previous Saturday
+  assert.equal(weekStart('2026-12-19', 6), '2026-12-19');
+  assert.equal(weekStart('2026-12-25', 6), '2026-12-19'); // Friday
+});
+
+test('chore: submit -> pending, approve -> balance + leaderboard', () => {
+  const { ctx, u, db } = setup();
+  chores.generateDay(ctx);
+  assert.equal(chores.generateDay(ctx), false, 'idempotent');
+  const c = db.prepare("SELECT * FROM chores WHERE assignee_id=? AND kind='recurring' LIMIT 1").get(u.gefen.id);
+  chores.submitChore(ctx, u.gefen, c.id);
+  assert.equal(balance(db, u.gefen.id), 0);
+  chores.approveChore(ctx, u.orly, c.id);
+  assert.equal(balance(db, u.gefen.id), c.points);
+  const lb = social.leaderboard(ctx, 'week');
+  assert.equal(lb.rows.find((r) => r.id === u.gefen.id).earned, c.points);
+  assert.throws(() => chores.approveChore(ctx, u.gefen, c.id), /רק הורים/);
+});
+
+test('photo proof is enforced per chore', () => {
+  const { ctx, u, db } = setup();
+  const id = chores.assignChore(ctx, u.arik, { title: 'test', points: 5, assignee_id: u.ariel.id, photo_required: true });
+  assert.throws(() => chores.submitChore(ctx, u.ariel, id), /תמונה/);
+  chores.submitChore(ctx, u.ariel, id, { photoPath: 'abc.jpg' });
+  assert.equal(db.prepare('SELECT status FROM chores WHERE id=?').get(id).status, 'submitted');
+});
+
+test('overdue: reminder, then grabbable, grabber earns, owner forfeits, no deduction', () => {
+  const { ctx, u, db, advance } = setup('2026-12-20T10:00:00+02:00');
+  addLedger(ctx, { userId: u.gefen.id, amount: 50, kind: 'test' });
+  const id = chores.assignChore(ctx, u.orly, { title: 'dishes', points: 10, assignee_id: u.gefen.id, due_at: '2026-12-20T11:00:00+02:00' });
+  advance(61); chores.escalateOverdue(ctx);
+  assert.equal(db.prepare('SELECT overdue_stage FROM chores WHERE id=?').get(id).overdue_stage, 1);
+  advance(60); chores.escalateOverdue(ctx);
+  assert.equal(db.prepare('SELECT grabbable FROM chores WHERE id=?').get(id).grabbable, 1);
+  assert.throws(() => chores.grabChore(ctx, u.gefen, id), /שלך/);
+  chores.grabChore(ctx, u.ariel, id);
+  assert.throws(() => chores.grabChore(ctx, u.lia, id), /כבר תפס/);
+  advance(24 * 60); chores.escalateOverdue(ctx);
+  assert.equal(balance(db, u.gefen.id), 50, 'no deduction when someone grabbed');
+  chores.submitChore(ctx, u.ariel, id);
+  chores.approveChore(ctx, u.orly, id);
+  assert.equal(balance(db, u.ariel.id), 10);
+});
+
+test('overdue nobody grabbed: deduction, floor at zero, ban when empty', () => {
+  const { ctx, u, db, advance } = setup('2026-12-20T10:00:00+02:00');
+  addLedger(ctx, { userId: u.ariel.id, amount: 4, kind: 'test' });
+  chores.assignChore(ctx, u.orly, { title: 'trash', points: 10, assignee_id: u.ariel.id, due_at: '2026-12-20T11:00:00+02:00' });
+  advance(60 + 721); chores.escalateOverdue(ctx);
+  assert.equal(balance(db, u.ariel.id), 0);
+  assert.ok(activeBan(db, u.ariel.id, ctx.now()), 'banned when empty');
+  assert.throws(() => store.buy(ctx, u.ariel, 1), /חסום/);
+});
+
+test('store: hold on buy, refund on decline; request pass flow', () => {
+  const { ctx, u, db } = setup();
+  addLedger(ctx, { userId: u.lia.id, amount: 200, kind: 'test' });
+  const movie = db.prepare("SELECT * FROM store_items WHERE price=100").get();
+  const pid = store.buy(ctx, u.lia, movie.id);
+  assert.equal(balance(db, u.lia.id), 100);
+  store.decidePurchase(ctx, u.orly, pid, false);
+  assert.equal(balance(db, u.lia.id), 200);
+  const pass = db.prepare("SELECT * FROM store_items WHERE kind='request_pass'").get();
+  store.buy(ctx, u.lia, pass.id); // no approval needed
+  const rid = store.createRequest(ctx, u.lia, { text: 'going out', pay: 'pass' });
+  assert.equal(balance(db, u.lia.id), 140);
+  store.decideRequest(ctx, u.arik, rid, false);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory WHERE user_id=? AND used=0").get(u.lia.id).n, 1, 'pass returned');
+  store.setGoal(ctx, u.lia, movie.id);
+  assert.equal(store.goalOf(ctx, u.lia.id).pct, 100);
+});
+
+test('chore swap: hold, target accepts, parent approves, chores exchange', () => {
+  const { ctx, u, db } = setup();
+  addLedger(ctx, { userId: u.gefen.id, amount: 100, kind: 'test' });
+  const a = chores.assignChore(ctx, u.orly, { title: 'A', points: 5, assignee_id: u.gefen.id });
+  const b = chores.assignChore(ctx, u.orly, { title: 'B', points: 5, assignee_id: u.ariel.id });
+  const sid = store.proposeSwap(ctx, u.gefen, { kind: 'chore', from_ref: a, to_user: u.ariel.id, to_ref: b });
+  assert.equal(balance(db, u.gefen.id), 60);
+  store.answerSwap(ctx, u.ariel, sid, true);
+  store.answerSwap(ctx, u.arik, sid, true);
+  assert.equal(db.prepare('SELECT assignee_id FROM chores WHERE id=?').get(a).assignee_id, u.ariel.id);
+  assert.equal(db.prepare('SELECT assignee_id FROM chores WHERE id=?').get(b).assignee_id, u.gefen.id);
+});
+
+test('baby duty: 2 days per parent per caretaker, work hours block, open shift claim', () => {
+  const { ctx, u, db } = setup('2026-12-20T08:00:00+02:00'); // Sunday
+  const mk = (day, who = u.nogi.id, p = u.orly) => baby.createShift(ctx, p, { start_at: `${day}T18:00:00+02:00`, end_at: `${day}T21:00:00+02:00`, reason: 'outing', assignee_id: who });
+  mk('2026-12-20'); mk('2026-12-21');
+  assert.throws(() => mk('2026-12-22'), /2 ימים/);
+  mk('2026-12-22', u.nogi.id, u.arik); // other parent has their own 2 days
+  // Lia works Wednesdays 17-22
+  db.prepare("INSERT INTO schedules (user_id, weekday, start_time, end_time, kind) VALUES (?, 3, '17:00', '22:00', 'work')").run(u.lia.id);
+  assert.throws(() => mk('2026-12-23', u.lia.id), /עבודה/);
+  // Open shift on Wednesday: Nogi is used up with Orly, Lia works -> nobody can take it
+  assert.throws(() => baby.createShift(ctx, u.orly, { start_at: '2026-12-23T18:00:00+02:00', end_at: '2026-12-23T20:00:00+02:00' }), /אף אחד/);
+  const open = baby.createShift(ctx, u.orly, { start_at: '2026-12-24T09:00:00+02:00', end_at: '2026-12-24T12:00:00+02:00' });
+  assert.throws(() => baby.claimShift(ctx, u.nogi, open), /2 ימים/);
+  baby.claimShift(ctx, u.lia, open);
+  baby.completeShift(ctx, u.orly, open);
+  assert.equal(balance(db, u.lia.id), 25);
+});
+
+test('bounty: hold max, lowest bid wins at close, winner paid, difference refunded', () => {
+  const { ctx, u, db, advance } = setup();
+  addLedger(ctx, { userId: u.gefen.id, amount: 50, kind: 'test' });
+  const id = bounties.postBounty(ctx, u.gefen, { text: 'bring water', max_points: 20 });
+  assert.equal(balance(db, u.gefen.id), 30);
+  bounties.bid(ctx, u.ariel, id, 12);
+  bounties.bid(ctx, u.lia, id, 8);
+  assert.throws(() => bounties.bid(ctx, u.lia, id, 25), /בין 1/);
+  advance(31); bounties.closeBounties(ctx);
+  const b = db.prepare('SELECT * FROM bounties WHERE id=?').get(id);
+  assert.equal(b.status, 'awarded');
+  assert.equal(balance(db, u.gefen.id), 42);
+  bounties.completeBounty(ctx, u.gefen, id);
+  assert.equal(balance(db, u.lia.id), 8);
+});
+
+test('streak bonus after 7 days', () => {
+  const { ctx, u, db, setNow } = setup();
+  for (let d = 14; d <= 20; d++) {
+    setNow(`2026-12-${d}T12:00:00+02:00`);
+    const id = chores.assignChore(ctx, u.orly, { title: `d${d}`, points: 10, assignee_id: u.gefen.id });
+    chores.submitChore(ctx, u.gefen, id);
+    chores.approveChore(ctx, u.orly, id);
+  }
+  assert.equal(balance(db, u.gefen.id), 70 + 5); // day 7 earns +50%
+});
+
+test('side quests: one per member, badge, monthly boost', () => {
+  const { ctx, u, db, setNow } = setup('2026-12-20T12:00:00+02:00');
+  social.closeWeek(ctx);
+  const rows = db.prepare('SELECT * FROM quest_assignments').all();
+  assert.equal(rows.length, 4, 'members only by default');
+  assert.equal(new Set(rows.map((r) => r.quest_id)).size, 4, 'different quest per person');
+  const q = rows.find((r) => r.user_id === u.gefen.id);
+  social.submitQuest(ctx, u.gefen, q.id, { proof_text: 'done' });
+  social.decideQuest(ctx, u.orly, q.id, true);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM badges WHERE user_id=?').get(u.gefen.id).n, 1);
+  setNow('2027-01-01T09:00:00+02:00');
+  social.monthlyBoost(ctx);
+  assert.equal(balance(db, u.gefen.id), 100);
+});
+
+test('weekly winner picks dinner', () => {
+  const { ctx, u, db, setNow } = setup('2026-12-20T12:00:00+02:00');
+  const id = chores.assignChore(ctx, u.orly, { title: 'x', points: 20, assignee_id: u.ariel.id });
+  chores.submitChore(ctx, u.ariel, id);
+  chores.approveChore(ctx, u.orly, id);
+  setNow('2026-12-26T10:00:00+02:00'); // next Saturday
+  social.closeWeek(ctx);
+  const w = db.prepare('SELECT * FROM weekly_winners').all();
+  assert.deepEqual(w.map((x) => x.user_id), [u.ariel.id]);
+  social.chooseDinner(ctx, u.ariel, w[0].week_start, 'סושי');
+  assert.throws(() => social.chooseDinner(ctx, u.gefen, w[0].week_start, 'פיצה'), /אין לך/);
+});
+
+test('complaints never store the sender', () => {
+  const { ctx, db } = setup();
+  social.complain(ctx, 'something');
+  const cols = db.prepare('PRAGMA table_info(complaints)').all().map((c) => c.name);
+  assert.deepEqual(cols, ['id', 'text', 'created_day', 'is_read']);
+});
+
+test('settings are editable', () => {
+  const { ctx, db } = setup();
+  setSettings(db, { baby_shift_points: 30 });
+  assert.throws(() => setSettings(db, { nope: 1 }), /לא מוכרת/);
+  assert.ok(ctx);
+});
