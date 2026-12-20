@@ -1,11 +1,16 @@
-# Works with `podman compose` or `docker compose`.
+# Alternative to the Quadlet unit: `podman-compose up -d`.
+# The main, recommended path is deploy/chores-app.container (see docs/deploy-nogi-server.md).
 services:
   chores:
-    build: .
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/chores-app:latest
     restart: unless-stopped
-    ports: ["127.0.0.1:8080:8080"]   # only localhost; publish through Cloudflare Tunnel / reverse proxy
+    ports: ["127.0.0.1:8080:8080"]   # only localhost; published through the Cloudflare Tunnel
     env_file: [.env]
     environment:
       DATA_DIR: /data
+    userns_mode: "keep-id:uid=1000,gid=1000"   # Podman: your user = the container's node user
     volumes:
       - ./data:/data:Z

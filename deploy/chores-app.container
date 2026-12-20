@@ -1,0 +1,29 @@
+# Podman Quadlet unit: systemd turns this file into a "chores-app" user service.
+# Install: copy to ~/.config/containers/systemd/ then `systemctl --user daemon-reload`.
+# Full walkthrough: docs/deploy-nogi-server.md
+[Unit]
+Description=Family chores app
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+# Built locally from this repo's Containerfile: podman build -t localhost/chores-app:latest .
+Image=localhost/chores-app:latest
+ContainerName=chores-app
+# Only reachable from this machine (cloudflared); never from the LAN directly.
+PublishPort=127.0.0.1:8080:8080
+EnvironmentFile=/opt/chores-app/.env
+Environment=DATA_DIR=/data
+# Map your host user to the container's "node" user (uid 1000), so the app can write
+# /opt/chores-app/data, which you own, without chown tricks.
+UserNS=keep-id:uid=1000,gid=1000
+Volume=/opt/chores-app/data:/data:Z
+
+[Service]
+Restart=always
+# First start may pull nothing (image is local) but give it room on a slow disk.
+TimeoutStartSec=120
+
+[Install]
+# Start at boot (with linger enabled for your user).
+WantedBy=default.target

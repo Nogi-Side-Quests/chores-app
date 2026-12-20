@@ -31,7 +31,7 @@ Then:
 - Admin panel: `http://<server>:8080/admin/` → **משתמשים** (Users) → set a password for each person. Nobody can log in until you do.
 - Phone app / website: `http://<server>:8080/app/`
 
-To run it as a container instead: `cp .env.example .env`, edit it, then `podman compose up -d --build` (also works with `docker compose`). For a plain service there's `deploy/chores-app.service` (systemd). Pick whichever you prefer; the app doesn't care.
+To run it on a server, use a rootless Podman container managed by systemd: the repo has a `Containerfile` and a Quadlet unit (`deploy/chores-app.container`). `compose.yaml` works with `podman-compose` as an alternative.
 
 **Running it on nogi-server behind the Cloudflare Tunnel:** see [docs/deploy-nogi-server.md](docs/deploy-nogi-server.md) for every step, with what each command does and why.
 
