@@ -1,7 +1,7 @@
 // Service worker: makes the app installable, keeps the shell cached for flaky Wi-Fi,
 // and shows Web Push notifications. API calls always go to the network (never stale points).
-const CACHE = 'house-v1';
-const SHELL = ['/app/', '/app/app.js', '/app/app.css', '/shared/ui.js', '/shared/api.js', '/shared/theme.css', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'house-v2';
+const SHELL = ['/app/', '/app/app.js', '/app/app.css', '/shared/ui.js', '/shared/api.js', '/shared/theme.css', '/manifest.webmanifest', '/icons/icon-192.png', '/vendor/phosphor/regular.css', '/vendor/phosphor/Phosphor.woff2'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

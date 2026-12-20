@@ -14,6 +14,7 @@ import * as store from '../rules/store.js';
 import * as baby from '../rules/babyduty.js';
 import * as bounties from '../rules/bounties.js';
 import * as social from '../rules/social.js';
+import * as personal from '../rules/personal.js';
 
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 
@@ -81,7 +82,7 @@ export function apiRouter(ctx) {
         id: u.id, display_name: u.display_name, role: u.role, avatar: JSON.parse(u.avatar), can_baby_duty: !!u.can_baby_duty,
         balance: balance(db, u.id), pending: pendingPoints(db, u.id), ban: activeBan(db, u.id, ctx.now()) || null,
         goal: store.goalOf(ctx, u.id), streak: chores.streakFor(db, u.id, today) || chores.streakFor(db, u.id, addDays(today, -1)),
-        passes: db.prepare("SELECT COUNT(*) AS n FROM inventory WHERE user_id=? AND kind='request_pass' AND used=0").get(u.id).n,
+        passes: db.prepare("SELECT COUNT(*) AS n FROM inventory WHERE user_id=? AND kind='request_pass' AND status='owned'").get(u.id).n,
         badges: db.prepare('SELECT * FROM badges WHERE user_id=? ORDER BY id DESC').all(u.id),
       },
       users,
@@ -99,10 +100,11 @@ export function apiRouter(ctx) {
   }));
 
   // ---- chores ----
-  r.get('/chores', wrap(() => {
+  r.get('/chores', wrap((req) => {
     const today = dayKey(ctx.now());
-    return db.prepare(`SELECT * FROM chores WHERE status IN ('open','submitted') OR (day >= ? AND status <> 'cancelled')
-        ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'submitted' THEN 1 ELSE 2 END, due_at IS NULL, due_at, id DESC LIMIT 400`).all(addDays(today, -1));
+    return db.prepare(`SELECT * FROM chores WHERE (status IN ('open','submitted') OR (day >= ? AND status <> 'cancelled'))
+        AND (kind <> 'personal' OR assignee_id = ?)
+        ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'submitted' THEN 1 ELSE 2 END, due_at IS NULL, due_at, id DESC LIMIT 400`).all(addDays(today, -1), me(req).id);
   }));
   r.post('/chores', wrap((req) => ({ id: chores.assignChore(ctx, parent(req), req.body) })));
   r.delete('/chores/:id', wrap((req) => chores.cancelChore(ctx, parent(req), id(req))));
@@ -113,6 +115,12 @@ export function apiRouter(ctx) {
   r.post('/bonus', upload.single('photo'), wrap((req) => ({ id: chores.logBonus(ctx, me(req), { ...req.body, photoPath: photo(req) }) })));
   r.get('/mood', wrap(() => chores.houseMood(ctx)));
 
+  // ---- personal to-dos (private to their owner) ----
+  r.get('/personal', wrap((req) => personal.listPersonal(ctx, me(req))));
+  r.post('/personal', wrap((req) => ({ id: personal.addPersonal(ctx, me(req), req.body || {}) })));
+  r.post('/personal/:id/check', wrap((req) => personal.checkPersonal(ctx, me(req), id(req), req.body?.done !== false)));
+  r.delete('/personal/:id', wrap((req) => personal.removePersonal(ctx, me(req), id(req))));
+
   // ---- approvals inbox ----
   r.get('/approvals', wrap((req) => {
     const u = me(req);
@@ -121,7 +129,7 @@ export function apiRouter(ctx) {
     return {
       swaps_for_me: swapsForMe,
       chores: db.prepare("SELECT * FROM chores WHERE status='submitted' ORDER BY submitted_at").all(),
-      purchases: db.prepare("SELECT * FROM purchases WHERE status='pending' ORDER BY id").all(),
+      uses: db.prepare("SELECT * FROM inventory WHERE status='pending' AND kind='reward' ORDER BY requested_at").all(),
       swaps: db.prepare("SELECT * FROM swaps WHERE status='pending_parent' ORDER BY id").all(),
       requests: db.prepare("SELECT * FROM requests WHERE status='pending' ORDER BY id").all(),
       quests: db.prepare("SELECT * FROM quest_assignments WHERE status='submitted' ORDER BY id").all(),
@@ -145,11 +153,13 @@ export function apiRouter(ctx) {
   r.get('/store', wrap((req) => ({
     items: db.prepare('SELECT * FROM store_items WHERE active=1 ORDER BY price').all(),
     purchases: db.prepare('SELECT * FROM purchases WHERE user_id=? ORDER BY id DESC LIMIT 30').all(me(req).id),
+    inventory: db.prepare("SELECT * FROM inventory WHERE user_id=? AND (status <> 'used' OR decided_at > ?) ORDER BY status DESC, id DESC").all(me(req).id, new Date(ctx.now().getTime() - 14 * 86400000).toISOString()),
     requests: db.prepare('SELECT * FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 30').all(me(req).id),
     swaps: db.prepare('SELECT * FROM swaps WHERE from_user=? OR to_user=? ORDER BY id DESC LIMIT 30').all(me(req).id, me(req).id),
   })));
   r.post('/store/:id/buy', wrap((req) => ({ id: store.buy(ctx, me(req), id(req)) })));
-  r.post('/purchases/:id/:verdict(approve|decline)', wrap((req) => store.decidePurchase(ctx, parent(req), id(req), req.params.verdict === 'approve')));
+  r.post('/inventory/:id/use', wrap((req) => ({ status: store.useItem(ctx, me(req), id(req), req.body?.note || null) })));
+  r.post('/inventory/:id/:verdict(approve|decline)', wrap((req) => store.decideUse(ctx, parent(req), id(req), req.params.verdict === 'approve')));
   r.post('/goal', wrap((req) => store.setGoal(ctx, me(req), req.body?.item_id ? Number(req.body.item_id) : null)));
   r.post('/swaps', wrap((req) => ({ id: store.proposeSwap(ctx, me(req), req.body || {}) })));
   r.post('/swaps/:id/:verdict(accept|decline)', wrap((req) => store.answerSwap(ctx, me(req), id(req), req.params.verdict === 'accept')));
@@ -171,7 +181,7 @@ export function apiRouter(ctx) {
   }));
   r.post('/feed', wrap((req) => ({ id: social.post(ctx, me(req), req.body || {}) })));
   r.post('/feed/:id/react', wrap((req) => {
-    const emoji = String(req.body?.emoji || '').slice(0, 8);
+    const emoji = ['clap', 'lol', 'heart', 'fire'].includes(req.body?.emoji) ? req.body.emoji : '';
     if (!emoji) db.prepare('DELETE FROM reactions WHERE post_id=? AND user_id=?').run(id(req), me(req).id);
     else db.prepare('INSERT INTO reactions (post_id, user_id, emoji) VALUES (?,?,?) ON CONFLICT(post_id, user_id) DO UPDATE SET emoji=excluded.emoji').run(id(req), me(req).id, emoji);
   }));
@@ -198,7 +208,7 @@ export function apiRouter(ctx) {
       from, to,
       events: db.prepare('SELECT * FROM events WHERE start_at < ? AND COALESCE(end_at, start_at) >= ? ORDER BY start_at').all(toIso, fromIso),
       shifts: db.prepare("SELECT * FROM shifts WHERE status <> 'cancelled' AND day BETWEEN ? AND ? ORDER BY start_at").all(from, to),
-      chores: db.prepare("SELECT id, title, icon, assignee_id, day, due_at, status, kind FROM chores WHERE day BETWEEN ? AND ? AND status <> 'cancelled'").all(from, to),
+      chores: db.prepare("SELECT id, title, icon, assignee_id, day, due_at, status, kind FROM chores WHERE day BETWEEN ? AND ? AND status <> 'cancelled' AND kind <> 'personal'").all(from, to),
       schedules: db.prepare('SELECT * FROM schedules ORDER BY user_id, weekday, start_time').all(),
     };
   }));
@@ -208,7 +218,7 @@ export function apiRouter(ctx) {
     const ev = db.prepare('INSERT INTO events (title, start_at, end_at, all_day, member_ids, created_by) VALUES (?,?,?,?,?,?)')
       .run(b.title.trim(), new Date(b.start_at).toISOString(), b.end_at ? new Date(b.end_at).toISOString() : null, b.all_day ? 1 : 0,
         JSON.stringify(b.member_ids || []), me(req).id).lastInsertRowid;
-    ctx.db.prepare("INSERT INTO posts (user_id, kind, text, icon, ref_type, ref_id, created_at) VALUES (?, 'auto', ?, '📅', 'event', ?, ?)")
+    ctx.db.prepare("INSERT INTO posts (user_id, kind, text, icon, ref_type, ref_id, created_at) VALUES (?, 'auto', ?, 'calendar-blank', 'event', ?, ?)")
       .run(me(req).id, `${me(req).display_name} הוסיף/ה ליומן: ${b.title.trim()} (${new Date(b.start_at).toLocaleDateString('he-IL')})`, ev, ctx.now().toISOString());
     return { id: ev };
   }));

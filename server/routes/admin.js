@@ -88,7 +88,7 @@ export function adminRouter(ctx) {
   };
   const need = (b, k) => (String(b[k] ?? '').trim() ? b[k] : fail(`חסר: ${k}`));
   crud('templates', 'chore_templates', ['title', 'icon', 'points', 'recurrence', 'rec_days', 'rec_monthday', 'due_time', 'assignee_id', 'photo_required', 'mystery_eligible', 'active'], (b) => ({
-    title: need(b, 'title'), icon: b.icon || '🧹', points: Math.max(0, Number(b.points) || 0),
+    title: need(b, 'title'), icon: b.icon || 'broom', points: Math.max(0, Number(b.points) || 0),
     recurrence: ['daily', 'weekly', 'monthly'].includes(b.recurrence) ? b.recurrence : null,
     rec_days: JSON.stringify(Array.isArray(b.rec_days) ? b.rec_days.map(Number) : JSON.parse(b.rec_days || '[]')),
     rec_monthday: b.rec_monthday ? Number(b.rec_monthday) : null, due_time: /^\d\d:\d\d$/.test(b.due_time) ? b.due_time : '20:00',
@@ -96,16 +96,16 @@ export function adminRouter(ctx) {
     active: b.active === false || b.active === 0 ? 0 : 1,
   }));
   crud('roles', 'roles', ['name', 'icon', 'user_id', 'points_per_day', 'due_time', 'photo_required', 'active'], (b) => ({
-    name: need(b, 'name'), icon: b.icon || '⭐', user_id: b.user_id ? Number(b.user_id) : null, points_per_day: Math.max(0, Number(b.points_per_day) || 0),
+    name: need(b, 'name'), icon: b.icon || 'star', user_id: b.user_id ? Number(b.user_id) : null, points_per_day: Math.max(0, Number(b.points_per_day) || 0),
     due_time: /^\d\d:\d\d$/.test(b.due_time) ? b.due_time : '21:00', photo_required: bool(b.photo_required), active: b.active === false || b.active === 0 ? 0 : 1,
   }));
   crud('store', 'store_items', ['name', 'icon', 'price', 'kind', 'needs_approval', 'active'], (b) => ({
-    name: need(b, 'name'), icon: b.icon || '🎁', price: Math.max(0, Number(b.price) || 0),
+    name: need(b, 'name'), icon: b.icon || 'gift', price: Math.max(0, Number(b.price) || 0),
     kind: ['reward', 'swap', 'request_pass'].includes(b.kind) ? b.kind : 'reward', needs_approval: bool(b.needs_approval),
     active: b.active === false || b.active === 0 ? 0 : 1,
   }));
   crud('quests', 'quest_pool', ['text', 'icon', 'needs_proof', 'active'], (b) => ({
-    text: need(b, 'text'), icon: b.icon || '🗺️', needs_proof: bool(b.needs_proof), active: b.active === false || b.active === 0 ? 0 : 1,
+    text: need(b, 'text'), icon: b.icon || 'map-trifold', needs_proof: bool(b.needs_proof), active: b.active === false || b.active === 0 ? 0 : 1,
   }));
 
   r.get('/overview', wrap(() => ({

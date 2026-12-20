@@ -51,7 +51,7 @@ CREATE INDEX IF NOT EXISTS ledger_user ON ledger(user_id, status);
 CREATE TABLE IF NOT EXISTS chore_templates (
   id INTEGER PRIMARY KEY,
   title TEXT NOT NULL,
-  icon TEXT NOT NULL DEFAULT '🧹',
+  icon TEXT NOT NULL DEFAULT 'broom',
   points INTEGER NOT NULL,
   recurrence TEXT CHECK (recurrence IN ('daily','weekly','monthly')),
   rec_days TEXT NOT NULL DEFAULT '[]',
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS chore_templates (
 CREATE TABLE IF NOT EXISTS roles (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
-  icon TEXT NOT NULL DEFAULT '⭐',
+  icon TEXT NOT NULL DEFAULT 'star',
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   points_per_day INTEGER NOT NULL,
   due_time TEXT NOT NULL DEFAULT '21:00',
@@ -77,10 +77,10 @@ CREATE TABLE IF NOT EXISTS chores (
   template_id INTEGER REFERENCES chore_templates(id) ON DELETE SET NULL,
   role_id INTEGER REFERENCES roles(id) ON DELETE SET NULL,
   title TEXT NOT NULL,
-  icon TEXT NOT NULL DEFAULT '🧹',
+  icon TEXT NOT NULL DEFAULT 'broom',
   points INTEGER NOT NULL,
   multiplier REAL NOT NULL DEFAULT 1,
-  kind TEXT NOT NULL CHECK (kind IN ('assigned','recurring','bonus','role','mystery')),
+  kind TEXT NOT NULL CHECK (kind IN ('assigned','recurring','bonus','role','mystery','personal')),
   assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   original_assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -103,32 +103,59 @@ CREATE TABLE IF NOT EXISTS chores (
 );
 CREATE INDEX IF NOT EXISTS chores_day ON chores(day, status);
 
+-- Personal to-dos: private tracking for one person ("did I feed the dogs today?").
+-- repeat='daily' resets every day (one check row per day = the history); 'once' is a one-off.
+CREATE TABLE IF NOT EXISTS personal_items (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'check-circle',
+  repeat TEXT NOT NULL DEFAULT 'daily' CHECK (repeat IN ('daily','once')),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS personal_checks (
+  item_id INTEGER NOT NULL REFERENCES personal_items(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  done_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, day)
+);
+
 CREATE TABLE IF NOT EXISTS store_items (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
-  icon TEXT NOT NULL DEFAULT '🎁',
+  icon TEXT NOT NULL DEFAULT 'gift',
   price INTEGER NOT NULL,
   kind TEXT NOT NULL DEFAULT 'reward' CHECK (kind IN ('reward','swap','request_pass')),
-  needs_approval INTEGER NOT NULL DEFAULT 1,
+  needs_approval INTEGER NOT NULL DEFAULT 1,  -- does USING it need a parent's OK (buying never does)
   active INTEGER NOT NULL DEFAULT 1
 );
+-- Purchase log (every purchase is instant; kept for history and the feed).
 CREATE TABLE IF NOT EXISTS purchases (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   item_id INTEGER REFERENCES store_items(id) ON DELETE SET NULL,
   item_name TEXT NOT NULL,
   price INTEGER NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('pending','approved','declined')),
-  hold_ledger_id INTEGER,
-  decided_by INTEGER,
+  ledger_id INTEGER,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+-- Owned privileges. Buying is instant (points leave right away, a row appears here).
+-- USING one is what a parent approves: owned -> pending -> used (declined goes back to owned).
 CREATE TABLE IF NOT EXISTS inventory (
   id INTEGER PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL,
+  item_id INTEGER REFERENCES store_items(id) ON DELETE SET NULL,
+  item_name TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'gift',
+  kind TEXT NOT NULL CHECK (kind IN ('reward','swap','request_pass')),
+  needs_approval INTEGER NOT NULL DEFAULT 1,
   purchase_id INTEGER,
-  used INTEGER NOT NULL DEFAULT 0
+  status TEXT NOT NULL DEFAULT 'owned' CHECK (status IN ('owned','pending','used')),
+  use_note TEXT,
+  requested_at TEXT,
+  decided_by INTEGER,
+  decided_at TEXT
 );
 CREATE TABLE IF NOT EXISTS goals (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -142,7 +169,7 @@ CREATE TABLE IF NOT EXISTS swaps (
   from_ref INTEGER NOT NULL,
   to_ref INTEGER,
   price INTEGER NOT NULL,
-  hold_ledger_id INTEGER,
+  inventory_id INTEGER,         -- the chore-swap privilege this swap uses
   status TEXT NOT NULL CHECK (status IN ('pending_target','pending_parent','approved','declined')),
   decided_by INTEGER,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -234,7 +261,7 @@ CREATE TABLE IF NOT EXISTS reactions (
 CREATE TABLE IF NOT EXISTS quest_pool (
   id INTEGER PRIMARY KEY,
   text TEXT NOT NULL,
-  icon TEXT NOT NULL DEFAULT '🗺️',
+  icon TEXT NOT NULL DEFAULT 'map-trifold',
   needs_proof INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1
 );

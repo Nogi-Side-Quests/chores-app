@@ -2,9 +2,10 @@
 import { generateDay, escalateOverdue } from './rules/chores.js';
 import { closeBounties } from './rules/bounties.js';
 import { closeWeek, monthlyBoost } from './rules/social.js';
+import { weeklyPersonalBadges } from './rules/personal.js';
 
 export function tick(ctx) {
-  const steps = [generateDay, escalateOverdue, closeBounties, closeWeek, monthlyBoost];
+  const steps = [generateDay, escalateOverdue, closeBounties, closeWeek, weeklyPersonalBadges, monthlyBoost];
   for (const step of steps) {
     try { step(ctx); } catch (e) { console.error(`[scheduler] ${step.name}:`, e); }
   }

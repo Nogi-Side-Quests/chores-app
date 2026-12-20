@@ -125,3 +125,13 @@ input[type=checkbox] { width: 1.3rem; height: 1.3rem; accent-color: var(--emeral
 .photo { max-width: 100%; border-radius: 12px; border: 3px solid var(--line); margin-top: .4rem; }
 table { width: 100%; border-collapse: collapse; }
 td, th { padding: .4rem; border-bottom: 1px solid #3d3157; text-align: start; vertical-align: top; }
+
+/* ---------- icons (Phosphor) ---------- */
+.ph { font-size: 1.15em; vertical-align: -0.15em; line-height: 1; }
+.btn .ph { font-size: 1.2em; }
+.big .ph, .ico .ph { font-size: 1em; }
+.chore .ico { color: var(--amber); }
+.house .face { color: #141019; font-size: 2.2rem; }
+.medal.gold { color: #ffd34d; } .medal.silver { color: #cfd6e6; } .medal.bronze { color: #e08a4f; }
+.tile .big { color: var(--emerald); }
+#nav a .i .ph { font-size: 1.5rem; }

@@ -15,9 +15,9 @@ export function postBounty(ctx, user, { text, max_points }) {
       .run(user.id, text.trim(), max, closes, nowIso(ctx)).lastInsertRowid;
     const lid = hold(ctx, user.id, max, 'bounty_hold', 'bounty', id, text.trim());
     ctx.db.prepare('UPDATE bounties SET hold_ledger_id=? WHERE id=?').run(lid, id);
-    feed(ctx, { userId: user.id, text: `🤝 ${user.display_name} מחפש/ת טובה: ${text.trim()} · עד ${max} נק׳ · ${s.bounty_window_min} דק׳ להציע`, icon: '🤝', refType: 'bounty', refId: id });
+    feed(ctx, { userId: user.id, text: `${user.display_name} מחפש/ת טובה: ${text.trim()} · עד ${max} נק׳ · ${s.bounty_window_min} דק׳ להציע`, icon: 'handshake', refType: 'bounty', refId: id });
     ctx.notify(ctx.db.prepare("SELECT id FROM users WHERE is_active=1 AND id<>? AND role='member'").all(user.id).map((r) => r.id),
-      { title: 'טובה תמורת נקודות 🤝', body: `${user.display_name}: ${text.trim()} (עד ${max})`, url: '/app/#feed' });
+      { title: 'טובה תמורת נקודות', body: `${user.display_name}: ${text.trim()} (עד ${max})`, url: '/app/#feed' });
     return id;
   })();
 }
@@ -30,14 +30,14 @@ export function bid(ctx, user, id, amount) {
   if (!(a > 0) || a > b.max_points) fail(`ההצעה צריכה להיות בין 1 ל-${b.max_points}`);
   ctx.db.prepare('INSERT INTO bids (bounty_id, user_id, amount, created_at) VALUES (?,?,?,?) ON CONFLICT(bounty_id, user_id) DO UPDATE SET amount=excluded.amount, created_at=excluded.created_at')
     .run(id, user.id, a, nowIso(ctx));
-  ctx.notify([b.poster_id], { title: 'הצעה חדשה 🤝', body: `${user.display_name} מוכן/ה ב-${a} נק׳`, url: '/app/#feed' });
+  ctx.notify([b.poster_id], { title: 'הצעה חדשה', body: `${user.display_name} מוכן/ה ב-${a} נק׳`, url: '/app/#feed' });
 }
 
 function award(ctx, b, bidRow) {
   ctx.db.prepare("UPDATE bounties SET status='awarded', winner_bid_id=? WHERE id=?").run(bidRow.id, b.id);
   refund(ctx, b.poster_id, b.max_points - bidRow.amount, 'refund', 'bounty', b.id, 'יתרת טובה');
-  feed(ctx, { text: `${nameOf(ctx.db, bidRow.user_id)} זכה/תה בטובה של ${nameOf(ctx.db, b.poster_id)} (${bidRow.amount} נק׳)`, icon: '🤝', refType: 'bounty', refId: b.id });
-  ctx.notify([bidRow.user_id], { title: 'זכית בטובה 🤝', body: b.text, url: '/app/#feed' });
+  feed(ctx, { text: `${nameOf(ctx.db, bidRow.user_id)} זכה/תה בטובה של ${nameOf(ctx.db, b.poster_id)} (${bidRow.amount} נק׳)`, icon: 'handshake', refType: 'bounty', refId: b.id });
+  ctx.notify([bidRow.user_id], { title: 'זכית בטובה', body: b.text, url: '/app/#feed' });
 }
 
 export function pickBid(ctx, user, id, bidId) {
@@ -72,7 +72,7 @@ export function completeBounty(ctx, user, id) {
   ctx.db.transaction(() => {
     addLedger(ctx, { userId: row.user_id, amount: row.amount, kind: 'bounty', refType: 'bounty', refId: id, note: b.text });
     ctx.db.prepare("UPDATE bounties SET status='done' WHERE id=?").run(id);
-    ctx.notify([row.user_id], { title: `+${row.amount} על הטובה 🤝`, body: b.text, url: '/app/#home' });
+    ctx.notify([row.user_id], { title: `+${row.amount} על הטובה`, body: b.text, url: '/app/#home' });
   })();
 }
 

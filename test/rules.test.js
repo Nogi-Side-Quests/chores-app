@@ -77,35 +77,48 @@ test('overdue nobody grabbed: deduction, floor at zero, ban when empty', () => {
   assert.throws(() => store.buy(ctx, u.ariel, 1), /חסום/);
 });
 
-test('store: hold on buy, refund on decline; request pass flow', () => {
+test('store: buying is instant, USING a privilege needs a parent', () => {
   const { ctx, u, db } = setup();
   addLedger(ctx, { userId: u.lia.id, amount: 200, kind: 'test' });
   const movie = db.prepare("SELECT * FROM store_items WHERE price=100").get();
-  const pid = store.buy(ctx, u.lia, movie.id);
-  assert.equal(balance(db, u.lia.id), 100);
-  store.decidePurchase(ctx, u.orly, pid, false);
-  assert.equal(balance(db, u.lia.id), 200);
+  const inv = store.buy(ctx, u.lia, movie.id);
+  assert.equal(balance(db, u.lia.id), 100, 'points leave at purchase');
+  assert.equal(db.prepare('SELECT status FROM inventory WHERE id=?').get(inv).status, 'owned', 'no parent needed to buy');
+  assert.equal(store.useItem(ctx, u.lia, inv, 'Saturday night'), 'pending');
+  assert.throws(() => store.useItem(ctx, u.lia, inv), /מחכה/);
+  assert.throws(() => store.decideUse(ctx, u.gefen, inv, true), /רק הורים/);
+  store.decideUse(ctx, u.orly, inv, false);
+  assert.equal(db.prepare('SELECT status FROM inventory WHERE id=?').get(inv).status, 'owned', 'a no returns the privilege');
+  assert.equal(balance(db, u.lia.id), 100, 'a no costs nothing extra');
+  store.useItem(ctx, u.lia, inv);
+  store.decideUse(ctx, u.arik, inv, true);
+  assert.equal(db.prepare('SELECT status FROM inventory WHERE id=?').get(inv).status, 'used');
+  assert.throws(() => store.useItem(ctx, u.lia, inv), /כבר מימשת/);
+  // request pass: bought instantly, used by sending a request; a declined request returns the pass
   const pass = db.prepare("SELECT * FROM store_items WHERE kind='request_pass'").get();
-  store.buy(ctx, u.lia, pass.id); // no approval needed
+  store.buy(ctx, u.lia, pass.id);
   const rid = store.createRequest(ctx, u.lia, { text: 'going out', pay: 'pass' });
-  assert.equal(balance(db, u.lia.id), 140);
+  assert.equal(balance(db, u.lia.id), 40);
   store.decideRequest(ctx, u.arik, rid, false);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory WHERE user_id=? AND used=0").get(u.lia.id).n, 1, 'pass returned');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory WHERE user_id=? AND kind='request_pass' AND status='owned'").get(u.lia.id).n, 1, 'pass returned');
   store.setGoal(ctx, u.lia, movie.id);
-  assert.equal(store.goalOf(ctx, u.lia.id).pct, 100);
+  assert.equal(store.goalOf(ctx, u.lia.id).pct, 40);
 });
 
-test('chore swap: hold, target accepts, parent approves, chores exchange', () => {
+test('chore swap: uses a bought swap privilege, target accepts, parent approves, chores exchange', () => {
   const { ctx, u, db } = setup();
   addLedger(ctx, { userId: u.gefen.id, amount: 100, kind: 'test' });
   const a = chores.assignChore(ctx, u.orly, { title: 'A', points: 5, assignee_id: u.gefen.id });
   const b = chores.assignChore(ctx, u.orly, { title: 'B', points: 5, assignee_id: u.ariel.id });
-  const sid = store.proposeSwap(ctx, u.gefen, { kind: 'chore', from_ref: a, to_user: u.ariel.id, to_ref: b });
+  assert.throws(() => store.proposeSwap(ctx, u.gefen, { kind: 'chore', from_ref: a, to_user: u.ariel.id, to_ref: b }), /לקנות/);
+  store.buy(ctx, u.gefen, db.prepare("SELECT id FROM store_items WHERE kind='swap'").get().id);
   assert.equal(balance(db, u.gefen.id), 60);
+  const sid = store.proposeSwap(ctx, u.gefen, { kind: 'chore', from_ref: a, to_user: u.ariel.id, to_ref: b });
   store.answerSwap(ctx, u.ariel, sid, true);
   store.answerSwap(ctx, u.arik, sid, true);
   assert.equal(db.prepare('SELECT assignee_id FROM chores WHERE id=?').get(a).assignee_id, u.ariel.id);
   assert.equal(db.prepare('SELECT assignee_id FROM chores WHERE id=?').get(b).assignee_id, u.gefen.id);
+  assert.equal(db.prepare("SELECT status FROM inventory WHERE kind='swap' AND user_id=?").get(u.gefen.id).status, 'used');
 });
 
 test('baby duty: 2 days per parent per caretaker, work hours block, open shift claim', () => {
@@ -193,4 +206,36 @@ test('settings are editable', () => {
   setSettings(db, { baby_shift_points: 30 });
   assert.throws(() => setSettings(db, { nope: 1 }), /לא מוכרת/);
   assert.ok(ctx);
+});
+
+test('personal to-dos: private daily check-offs with history, no points, honorable-mention badge', async () => {
+  const personal = await import('../server/rules/personal.js');
+  const { ctx, u, db, setNow } = setup('2026-12-18T09:00:00+02:00');
+  const dogs = personal.addPersonal(ctx, u.nogi, { title: 'feed the dogs', repeat: 'daily' });
+  const once = personal.addPersonal(ctx, u.nogi, { title: 'text grandma', repeat: 'once' });
+  personal.checkPersonal(ctx, u.nogi, dogs);
+  setNow('2026-12-20T09:00:00+02:00');            // skipped the 19th
+  personal.checkPersonal(ctx, u.nogi, dogs);
+  personal.checkPersonal(ctx, u.nogi, once);
+  assert.throws(() => personal.checkPersonal(ctx, u.gefen, dogs), /לא שלך/);
+  const list = personal.listPersonal(ctx, u.nogi, 3);
+  const d = list.items.find((i) => i.id === dogs);
+  assert.deepEqual(d.history, [true, false, true]);
+  assert.equal(list.items.find((i) => i.id === once).done_on, '2026-12-20');
+  assert.throws(() => personal.checkPersonal(ctx, u.nogi, once), /כבר סומן/);
+  personal.checkPersonal(ctx, u.nogi, dogs, false);  // un-check today
+  assert.equal(personal.listPersonal(ctx, u.nogi).items.find((i) => i.id === dogs).done_today, false);
+  assert.equal(balance(db, u.nogi.id), 0, 'never any points');
+  assert.equal(chores.streakFor(db, u.nogi.id, '2026-12-20'), 0, 'personal items never count toward the chore streak');
+  // Badge: a full week (Sat 26th .. Fri 1st) with every daily item checked -> honorable mention
+  for (let i = 0; i < 7; i++) {
+    setNow(new Date(Date.parse('2026-12-26T10:00:00+02:00') + i * 86400000).toISOString());
+    personal.checkPersonal(ctx, u.nogi, dogs);
+  }
+  setNow('2027-01-02T10:00:00+02:00');
+  personal.weeklyPersonalBadges(ctx);
+  const badge = db.prepare("SELECT * FROM badges WHERE user_id=? AND ref_type='personal'").get(u.nogi.id);
+  assert.equal(badge?.label, 'אחריות אישית');
+  assert.equal(balance(db, u.nogi.id), 0, 'the badge gives no points');
+  assert.equal(social.leaderboard(ctx, 'week').rows.find((r) => r.id === u.nogi.id).earned, 0);
 });

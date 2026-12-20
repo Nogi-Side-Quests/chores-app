@@ -22,7 +22,7 @@ npm start
 2. Downloads the code, on the `dev` branch.
 3. Enters the folder.
 4. Installs the exact dependency versions pinned in `package-lock.json` (6 libraries, listed below).
-5. Runs the 14 rule tests (points, overdue ladder, baby-duty limits, bounties, streaks, quests…). All should say `ok`.
+5. Runs the 15 rule tests (points, overdue ladder, baby-duty limits, bounties, streaks, quests…). All should say `ok`.
 6. Creates the **admin login** for the web panel. It asks for the password on the terminal, so it never lands in your shell history or in git. The first run also creates the database with the six family members, default chores, store and side quests.
 7. Starts the server on port 8080.
 
@@ -52,10 +52,11 @@ On each phone: open the address in Chrome → menu ⋮ → **Install app** (or "
 | Phone app | **PWA** (Progressive Web App) | One codebase is the website *and* the Android app. Installs from Chrome, keeps working on flaky Wi-Fi, updates instantly without an app store. |
 | Push | **Web Push (VAPID)** via `web-push` | Open standard. No Google Firebase account or SDK. Keys are generated on first run into `data/vapid.json`. |
 | Front end | **Plain JavaScript modules, no framework, no build step** | Nothing to compile. You can read and edit any screen directly in `public/`. |
+| Icons | **Phosphor Icons** (MIT), served from `public/vendor/phosphor/` | A consistent, polished icon set instead of emoji. Served from your own server, so the strict security policy (no third-party hosts) still holds. |
 | Logins | `bcryptjs` password hashes + random session tokens in httpOnly cookies | Passwords are never stored in plain text; page scripts can't read the session. |
 | Photos | `multer` | Photo-proof uploads, stored in `data/uploads/`, viewable only by signed-in family members. |
 
-All dependencies are open source (MIT): `express`, `better-sqlite3`, `bcryptjs`, `cookie-parser`, `multer`, `web-push`.
+All dependencies are open source (MIT): `express`, `better-sqlite3`, `bcryptjs`, `cookie-parser`, `multer`, `web-push`, plus the Phosphor icon font (MIT, license file next to it).
 
 **Why not a native Android app (Kotlin / React Native / Capacitor)?** A native wrapper needs Google's Firebase for push, a second codebase or build chain, and APK side-loading on six phones. The PWA gets install, icon, full screen and push with none of that. If you ever want it in the Play Store, the open-source **Bubblewrap** tool wraps this exact PWA as a Trusted Web Activity with no code changes.
 
@@ -79,6 +80,7 @@ server/
     babyduty.js     baby-duty shifts and their limits
     bounties.js     favor bounties
     social.js       leaderboards, dinner winner, side quests + badges, suggestion & complaint boxes, penalties
+    personal.js     private personal to-dos, their history, the weekly "personal responsibility" badge
   routes/api.js     JSON API for the phone app
   routes/admin.js   JSON API for the admin panel
 public/
@@ -99,7 +101,7 @@ test/rules.test.js  tests for every rule
 
 That's how "points stay pending until a parent verifies, but count for the week they were done" works: submitting a chore writes a `pending` row dated today; approval flips it to `approved` without changing the date. And spending never lowers your leaderboard score, because purchases aren't "earned" rows.
 
-Anything that costs points (store, request, bounty, swap) **holds** the points immediately and refunds them if it's declined, so nobody can spend the same points twice.
+Anything that costs points (store, request, bounty) takes the points immediately (and refunds them if a request or bounty is declined), so nobody can spend the same points twice.
 
 ---
 
@@ -121,12 +123,13 @@ Anything that costs points (store, request, bounty, swap) **holds** the points i
 | Mystery chore | Daily, random from chores not already on today's list, ×2 points, first to grab. Vanishes at midnight with no penalty. |
 | House mood | Computed from today's chores (done / waiting / late). Drives the house drawing: the roof slips and the chimney tilts as things go undone. |
 | Overdue ladder | 1) At the deadline: reminder push. 2) 60 min later: up for grabs; anyone else can take it and earn it; the owner forfeits. 3) 12 h after the deadline, **only if nobody grabbed it**: the chore's points are deducted from the owner. |
-| Store | Small treat 30, movie night 100, big reward 300, chore swap 40, request pass 60. Items, prices and "needs approval" are editable. |
-| Requests | Pay `request_cost` points or use a request pass; a parent approves or declines with an answer; a decline refunds the points or returns the pass. |
+| Store | Small treat 30, movie night 100, big reward 300, chore swap 40, request pass 60. **Buying is instant:** points leave and the item lands in the kid's "שלי" (mine) list. **Using it is what a parent approves:** the kid taps "לממש" (use), adds when, and a parent says yes or not now. A "not now" costs nothing; the privilege stays theirs. Items, prices and "using needs approval" are editable per item. |
+| Requests | Pay `request_cost` points or use an owned request pass; a parent approves or declines with an answer; a decline refunds the points or returns the pass. |
 | Savings goal | 🎯 on any store item → progress bar on the home screen. |
 | Calendar | Two-week view: family events, baby-duty shifts, chore counts, and everyone's weekly work/school hours. Each person edits their own hours; parents can edit anyone's. |
 | Baby duty | Parents create shifts (work or going out), assigned or open. Each parent may use each caretaker at most 2 days a week. Blocked during the caretaker's own schedule hours, and when nobody is left. Open shift: first to claim takes it, and it counts toward that parent's 2 days. Nogi/Lia can swap shifts. The parent marks it done → 25 points. A live "who's free" check shows while creating a shift. |
 | Favor bounties | Posted on the feed; the max is held from the poster; 30-min bid window; the poster can pick any bid, otherwise the lowest wins (earliest breaks a tie); the difference is refunded; the winner is paid when the poster confirms. |
+| Personal to-dos | Each person's own private checklist (only they see it): **daily** items that reset every day ("feed the dogs", "homework", "text grandma") and **one-off** items. A 14-day history row shows which days each daily item was done, plus a per-item streak. No points and no effect on the leaderboard or the chore streak. A **perfect day** = every daily item checked; 6 perfect days in a week earns a **"אחריות אישית" (personal responsibility)** badge, an honorable mention on the feed with no points. |
 | Newsfeed | Anyone posts. A status post with a "do not disturb" time greys out the avatar. Auto posts: approved chores, streaks, store purchases, requests and answers, calendar events, quests, winners. Emoji reactions. |
 | Side quests | Each member gets their own random quest every week (no repeats between people until the pool runs out), kept secret from the others. Done → parent approves → badge. Most completed in a month → 100-point boost. |
 | Suggestion box | Chore / reward / idea; a parent approves or declines. |
@@ -144,10 +147,11 @@ These were open in the spec. All are settings or one-line changes:
 - **Overdue timing:** up for grabs 60 min after the deadline, deduction 12 h after (only if nobody grabbed), deduction = 100% of the chore's points.
 - **Grabbed chores:** once grabbed, the grabber owns it; there's no further penalty step for it.
 - **Bounty payouts** don't count on the leaderboard (they move points between people; they aren't earned from the house).
-- **Chore swaps** need the other person to accept *and* a parent to approve; the 40 points are refunded if either says no.
+- **Chore swaps:** buying the swap privilege is instant; using it needs the other person to accept *and* a parent to approve. If either says no, the privilege goes back to the kid.
 - **Shift swaps** use the same rule and price, and re-check the 2-day and work-hours limits before they go through.
 - **Side quests:** members only (toggle `side_quests_for_parents`); 0 points each (badge only) plus the monthly boost (`side_quest_points` to change).
-- **Store purchases** need parent approval, except the request pass.
+- **Using a store privilege** needs parent approval (movie night, treat, big reward, swap); the request pass is "used" by sending a request, which a parent answers anyway.
+- **Personal responsibility badge:** 6 perfect days out of 7 (`personal_badge_days`), so one slip doesn't cost the week.
 - **Schedules:** blocks marked work, school or other all block baby duty.
 
 ## Data, backups, privacy
@@ -160,5 +164,5 @@ These were open in the spec. All are settings or one-line changes:
 
 - No license file. The repo is public, so pick one (MIT, AGPL…) when you decide.
 - Silly sounds are generated tones (Web Audio). Real sound effects can be dropped in later.
-- Avatars are emoji-in-a-blob with a hat; custom drawn avatars would be a design pass.
-- Not yet tried on the actual phones. Tested: the 14 rule tests, the API end to end, and every screen rendering in a headless browser DOM.
+- Avatars are a coloured blob with googly eyes and a hat; custom drawn avatars (or the gremlin from the preview) would be a design pass.
+- Not yet tried on the actual phones. Tested: the 15 rule tests, the API end to end, and every screen rendering in a headless browser DOM.

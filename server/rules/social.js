@@ -35,8 +35,8 @@ export function closeWeek(ctx) {
     if (!top) return;
     for (const r of rows.filter((x) => x.earned === top)) {
       ctx.db.prepare('INSERT OR IGNORE INTO weekly_winners (week_start, user_id, earned) VALUES (?,?,?)').run(prev, r.id, r.earned);
-      feed(ctx, { userId: r.id, text: `🏆 ${nameOf(ctx.db, r.id)} ניצח/ה את השבוע עם ${r.earned} נק׳ ובוחר/ת ארוחה!`, icon: '🏆', refType: 'week', refId: null });
-      ctx.notify([r.id], { title: 'ניצחת את השבוע 🏆', body: 'בחר/י איזו ארוחה הורה מכין', url: '/app/#home' });
+      feed(ctx, { userId: r.id, text: ` ${nameOf(ctx.db, r.id)} ניצח/ה את השבוע עם ${r.earned} נק׳ ובוחר/ת ארוחה!`, icon: 'trophy', refType: 'week', refId: null });
+      ctx.notify([r.id], { title: 'ניצחת את השבוע', body: 'בחר/י איזו ארוחה הורה מכין', url: '/app/#home' });
     }
   });
   assignQuests(ctx, thisWeek);
@@ -45,7 +45,7 @@ export function closeWeek(ctx) {
 export function chooseDinner(ctx, user, week, choice) {
   const r = ctx.db.prepare('UPDATE weekly_winners SET dinner_choice=? WHERE week_start=? AND user_id=? AND made=0').run(choice, week, user.id);
   if (!r.changes) fail('אין לך ארוחה לבחור כרגע');
-  ctx.notify(parentIds(ctx.db), { title: 'בחירת ארוחת הניצחון 🍣', body: `${user.display_name}: ${choice}`, url: '/app/#home' });
+  ctx.notify(parentIds(ctx.db), { title: 'בחירת ארוחת הניצחון', body: `${user.display_name}: ${choice}`, url: '/app/#home' });
 }
 export function dinnerMade(ctx, parent, week, userId) {
   requireParent(parent);
@@ -75,7 +75,7 @@ export function assignQuests(ctx, week) {
       ctx.db.prepare("INSERT OR IGNORE INTO quest_assignments (user_id, quest_id, quest_text, quest_icon, week_start, status) VALUES (?,?,?,?,?,'open')")
         .run(u.id, q.id, q.text, q.icon, week);
     }
-    ctx.notify(users.map((u) => u.id), { title: 'משימת צד חדשה 🗺️', body: 'יש לך משימה סודית לשבוע', url: '/app/#quests' });
+    ctx.notify(users.map((u) => u.id), { title: 'משימת צד חדשה', body: 'יש לך משימה סודית לשבוע', url: '/app/#quests' });
   });
 }
 
@@ -84,7 +84,7 @@ export function submitQuest(ctx, user, id, { proof_text = null, photoPath = null
   if (q.user_id !== user.id) fail('זו לא המשימה שלך', 403);
   if (q.status !== 'open') fail('כבר נשלח');
   ctx.db.prepare("UPDATE quest_assignments SET status='submitted', proof_text=?, photo_path=? WHERE id=?").run(proof_text, photoPath, id);
-  ctx.notify(parentIds(ctx.db), { title: 'משימת צד לבדיקה 🗺️', body: `${user.display_name}: ${q.quest_text}`, url: '/app/#approve' });
+  ctx.notify(parentIds(ctx.db), { title: 'משימת צד לבדיקה', body: `${user.display_name}: ${q.quest_text}`, url: '/app/#approve' });
 }
 
 export function decideQuest(ctx, parent, id, approve) {
@@ -101,8 +101,8 @@ export function decideQuest(ctx, parent, id, approve) {
     ctx.db.prepare("INSERT INTO badges (user_id, label, icon, ref_type, ref_id, created_at) VALUES (?,?,?,'quest',?,?)").run(q.user_id, q.quest_text, q.quest_icon, id, nowIso(ctx));
     const s = getSettings(ctx.db);
     if (s.side_quest_points > 0) addLedger(ctx, { userId: q.user_id, amount: s.side_quest_points, kind: 'quest', refType: 'quest', refId: id, countsEarned: true });
-    feed(ctx, { userId: q.user_id, text: `${nameOf(ctx.db, q.user_id)} השלים/ה משימת צד וקיבל/ה תג ${q.quest_icon}`, icon: '🏅', refType: 'quest', refId: id });
-    ctx.notify([q.user_id], { title: 'תג חדש 🏅', body: q.quest_text, url: '/app/#quests' });
+    feed(ctx, { userId: q.user_id, text: `${nameOf(ctx.db, q.user_id)} השלים/ה משימת צד וקיבל/ה תג ${q.quest_icon}`, icon: 'medal', refType: 'quest', refId: id });
+    ctx.notify([q.user_id], { title: 'תג חדש', body: q.quest_text, url: '/app/#quests' });
   })();
 }
 
@@ -119,7 +119,7 @@ export function monthlyBoost(ctx) {
     if (!rows.length) return;
     for (const r of rows.filter((x) => x.n === rows[0].n)) {
       addLedger(ctx, { userId: r.user_id, amount: s.side_quest_monthly_boost, kind: 'boost', refType: 'month', countsEarned: true, note: `הכי הרבה משימות צד ב-${prevMonth}` });
-      feed(ctx, { userId: r.user_id, text: `🚀 ${nameOf(ctx.db, r.user_id)} מלך/ת משימות הצד של החודש (+${s.side_quest_monthly_boost})`, icon: '🚀' });
+      feed(ctx, { userId: r.user_id, text: ` ${nameOf(ctx.db, r.user_id)} מלך/ת משימות הצד של החודש (+${s.side_quest_monthly_boost})`, icon: 'rocket' });
     }
   });
 }
@@ -128,21 +128,21 @@ export function monthlyBoost(ctx) {
 export function suggest(ctx, user, { kind = 'idea', text }) {
   if (!text?.trim()) fail('מה ההצעה?');
   ctx.db.prepare("INSERT INTO suggestions (user_id, kind, text, status) VALUES (?,?,?,'pending')").run(user.id, kind, text.trim());
-  ctx.notify(parentIds(ctx.db), { title: 'הצעה חדשה 📮', body: text.trim(), url: '/app/#approve' });
+  ctx.notify(parentIds(ctx.db), { title: 'הצעה חדשה', body: text.trim(), url: '/app/#approve' });
 }
 export function decideSuggestion(ctx, parent, id, approve) {
   requireParent(parent);
   const sg = ctx.db.prepare('SELECT * FROM suggestions WHERE id=?').get(id) || fail('לא נמצא', 404);
   ctx.db.prepare('UPDATE suggestions SET status=?, decided_by=? WHERE id=?').run(approve ? 'approved' : 'declined', parent.id, id);
-  if (sg.user_id) ctx.notify([sg.user_id], { title: approve ? 'ההצעה שלך התקבלה 📮' : 'ההצעה לא נכנסה הפעם', body: sg.text, url: '/app/#more' });
-  if (approve) feed(ctx, { text: `הצעה חדשה נכנסה לבית: ${sg.text}`, icon: '📮' });
+  if (sg.user_id) ctx.notify([sg.user_id], { title: approve ? 'ההצעה שלך התקבלה' : 'ההצעה לא נכנסה הפעם', body: sg.text, url: '/app/#more' });
+  if (approve) feed(ctx, { text: `הצעה חדשה נכנסה לבית: ${sg.text}`, icon: 'mailbox' });
 }
 
 // No user id, no exact time, no notify text with content preview tied to anyone.
 export function complain(ctx, text) {
   if (!text?.trim()) fail('מה רצית לכתוב?');
   ctx.db.prepare('INSERT INTO complaints (text, created_day) VALUES (?, ?)').run(text.trim().slice(0, 2000), dayKey(ctx.now()));
-  ctx.notify(parentIds(ctx.db), { title: 'הודעה אנונימית בתיבה 💌', body: 'מישהו כתב משהו לתיבה האנונימית', url: '/app/#approve' });
+  ctx.notify(parentIds(ctx.db), { title: 'הודעה אנונימית בתיבה', body: 'מישהו כתב משהו לתיבה האנונימית', url: '/app/#approve' });
 }
 
 // ---------- feed posts ----------

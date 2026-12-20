@@ -57,10 +57,10 @@ export function createShift(ctx, parent, { start_at, end_at, reason = 'outing', 
     assignee_id, assignee_id ? 'assigned' : 'open', s.baby_shift_points, nowIso(ctx)).lastInsertRowid;
   const when = `${start.toLocaleDateString('he-IL')} ${hhmm(start)}–${hhmm(end)}`;
   if (assignee_id) {
-    ctx.notify([assignee_id], { title: `משמרת ${s.baby_name} 🍼`, body: `${parent.display_name} צריך/ה אותך ${when}`, url: '/app/#baby' });
+    ctx.notify([assignee_id], { title: `משמרת ${s.baby_name}`, body: `${parent.display_name} צריך/ה אותך ${when}`, url: '/app/#baby' });
   } else {
-    feed(ctx, { userId: parent.id, text: `משמרת ${s.baby_name} פתוחה: ${when} · ${s.baby_shift_points} נק׳ — הראשון/ה שתופס/ת לוקח/ת`, icon: '🍼', refType: 'shift', refId: id });
-    ctx.notify(caretakers(ctx.db).map((c) => c.id), { title: 'משמרת פתוחה 🍼', body: when, url: '/app/#baby' });
+    feed(ctx, { userId: parent.id, text: `משמרת ${s.baby_name} פתוחה: ${when} · ${s.baby_shift_points} נק׳ — הראשון/ה שתופס/ת לוקח/ת`, icon: 'baby', refType: 'shift', refId: id });
+    ctx.notify(caretakers(ctx.db).map((c) => c.id), { title: 'משמרת פתוחה', body: when, url: '/app/#baby' });
   }
   return id;
 }
@@ -72,7 +72,7 @@ export function claimShift(ctx, user, id) {
   if (why) fail(why);
   const r = ctx.db.prepare("UPDATE shifts SET assignee_id=?, status='assigned' WHERE id=? AND status='open'").run(user.id, id);
   if (!r.changes) fail('מישהו כבר לקח את המשמרת');
-  feed(ctx, { userId: user.id, text: `${user.display_name} לקח/ה את משמרת ${getSettings(ctx.db).baby_name} 🍼`, icon: '🍼', refType: 'shift', refId: id });
+  feed(ctx, { userId: user.id, text: `${user.display_name} לקח/ה את משמרת ${getSettings(ctx.db).baby_name}`, icon: 'baby', refType: 'shift', refId: id });
   ctx.notify([sh.created_by], { title: 'המשמרת נתפסה', body: `${user.display_name} לוקח/ת אותה`, url: '/app/#baby' });
 }
 
@@ -83,8 +83,8 @@ export function completeShift(ctx, parent, id) {
   ctx.db.transaction(() => {
     const ledgerId = addLedger(ctx, { userId: sh.assignee_id, amount: sh.points, kind: 'baby_shift', refType: 'shift', refId: id, countsEarned: true, earnedDay: sh.day });
     ctx.db.prepare("UPDATE shifts SET status='done', ledger_id=? WHERE id=?").run(ledgerId, id);
-    feed(ctx, { userId: sh.assignee_id, text: `${nameOf(ctx.db, sh.assignee_id)} סיים/ה משמרת ${getSettings(ctx.db).baby_name} +${sh.points}`, icon: '🍼', refType: 'shift', refId: id });
-    ctx.notify([sh.assignee_id], { title: `+${sh.points} על המשמרת 🍼`, body: 'תודה!', url: '/app/#home' });
+    feed(ctx, { userId: sh.assignee_id, text: `${nameOf(ctx.db, sh.assignee_id)} סיים/ה משמרת ${getSettings(ctx.db).baby_name} +${sh.points}`, icon: 'baby', refType: 'shift', refId: id });
+    ctx.notify([sh.assignee_id], { title: `+${sh.points} על המשמרת`, body: 'תודה!', url: '/app/#home' });
   })();
 }
 

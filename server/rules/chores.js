@@ -13,7 +13,7 @@ function insertChore(ctx, c) {
       original_assignee_id, created_by, day, due_at, status, grabbable, photo_required, note, created_at)
     VALUES (@template_id, @role_id, @title, @icon, @points, @multiplier, @kind, @assignee_id, @assignee_id,
       @created_by, @day, @due_at, 'open', @grabbable, @photo_required, @note, @created_at)`).run({
-    template_id: null, role_id: null, icon: '🧹', multiplier: 1, assignee_id: null, created_by: null,
+    template_id: null, role_id: null, icon: 'broom', multiplier: 1, assignee_id: null, created_by: null,
     due_at: null, grabbable: 0, photo_required: 0, note: null, ...c, created_at: nowIso(ctx),
   });
   return r.lastInsertRowid;
@@ -54,11 +54,11 @@ export function generateDay(ctx, day = dayKey(ctx.now())) {
     if (s.mystery_enabled && pool.length) {
       const t = pool[Math.floor(ctx.random() * pool.length)];
       const id = insertChore(ctx, {
-        template_id: t.id, title: t.title, icon: '❓', points: t.points, multiplier: s.mystery_multiplier,
+        template_id: t.id, title: t.title, icon: 'question', points: t.points, multiplier: s.mystery_multiplier,
         kind: 'mystery', day, due_at: atLocal(day, '23:59').toISOString(), grabbable: 1, photo_required: t.photo_required,
       });
-      feed(ctx, { text: `מטלת המסתורין של היום: ${t.title} — פי ${s.mystery_multiplier} נקודות למי שתופס ראשון!`, icon: '❓', refType: 'chore', refId: id });
-      ctx.notify(memberIds(db), { title: 'מטלת מסתורין ❓', body: `${t.title} · פי ${s.mystery_multiplier} נקודות`, url: '/app/#chores' });
+      feed(ctx, { text: `מטלת המסתורין של היום: ${t.title} — פי ${s.mystery_multiplier} נקודות למי שתופס ראשון!`, icon: 'question', refType: 'chore', refId: id });
+      ctx.notify(memberIds(db), { title: 'מטלת מסתורין', body: `${t.title} · פי ${s.mystery_multiplier} נקודות`, url: '/app/#chores' });
     }
   });
 }
@@ -72,11 +72,11 @@ export function assignChore(ctx, parent, b) {
   const points = Number(b.points ?? s.chore_points.small);
   const due = b.due_at ? new Date(b.due_at) : null;
   const id = insertChore(ctx, {
-    title: b.title.trim(), icon: b.icon || '📌', points, kind: 'assigned', assignee_id: assignee?.id ?? null,
+    title: b.title.trim(), icon: b.icon || 'push-pin', points, kind: 'assigned', assignee_id: assignee?.id ?? null,
     created_by: parent.id, day: dayKey(due ?? ctx.now()), due_at: due?.toISOString() ?? null,
     grabbable: assignee ? 0 : 1, photo_required: b.photo_required ? 1 : 0, note: b.note || null,
   });
-  if (assignee) ctx.notify([assignee.id], { title: 'מטלה חדשה 📌', body: `${b.title} · ${points} נק׳`, url: '/app/#chores' });
+  if (assignee) ctx.notify([assignee.id], { title: 'מטלה חדשה', body: `${b.title} · ${points} נק׳`, url: '/app/#chores' });
   else ctx.notify(memberIds(ctx.db), { title: 'מטלה פתוחה לכולם', body: b.title, url: '/app/#chores' });
   return id;
 }
@@ -95,9 +95,9 @@ export function grabChore(ctx, user, id) {
   if (c.original_assignee_id === user.id && c.kind !== 'mystery') fail('זו המטלה שלך — פשוט תעשה אותה');
   const r = ctx.db.prepare("UPDATE chores SET assignee_id=?, grabbed_by=?, grabbable=0 WHERE id=? AND grabbable=1 AND status='open'")
     .run(user.id, user.id, id);
-  if (!r.changes) fail('מישהו כבר תפס את זה 🏃');
+  if (!r.changes) fail('מישהו כבר תפס את זה');
   const owner = c.original_assignee_id && c.original_assignee_id !== user.id ? c.original_assignee_id : null;
-  feed(ctx, { userId: user.id, text: `${user.display_name} תפס/ה את "${c.title}"${owner ? ` של ${nameOf(ctx.db, owner)}` : ''}`, icon: '🏃', refType: 'chore', refId: id });
+  feed(ctx, { userId: user.id, text: `${user.display_name} תפס/ה את "${c.title}"${owner ? ` של ${nameOf(ctx.db, owner)}` : ''}`, icon: 'person-simple-run', refType: 'chore', refId: id });
   if (owner) ctx.notify([owner], { title: 'המטלה שלך נתפסה', body: `${user.display_name} לקח/ה את "${c.title}" והנקודות שלו/ה`, url: '/app/#chores' });
 }
 
@@ -105,7 +105,7 @@ export function submitChore(ctx, user, id, { note = null, photoPath = null } = {
   const c = getChore(ctx.db, id);
   if (c.assignee_id !== user.id) fail('זו לא המטלה שלך', 403);
   if (c.status !== 'open') fail('המטלה כבר נשלחה או נסגרה');
-  if (c.photo_required && !photoPath) fail('המטלה הזו צריכה תמונה כהוכחה 📸');
+  if (c.photo_required && !photoPath) fail('המטלה הזו צריכה תמונה כהוכחה');
   const today = dayKey(ctx.now());
   const ledgerId = addLedger(ctx, {
     userId: user.id, amount: value(c), kind: 'chore', refType: 'chore', refId: id, status: 'pending',
@@ -113,7 +113,7 @@ export function submitChore(ctx, user, id, { note = null, photoPath = null } = {
   });
   ctx.db.prepare("UPDATE chores SET status='submitted', submitted_at=?, done_day=?, note=COALESCE(?, note), photo_path=COALESCE(?, photo_path), ledger_id=? WHERE id=?")
     .run(nowIso(ctx), today, note, photoPath, ledgerId, id);
-  ctx.notify(parentIds(ctx.db), { title: 'מחכה לאישור ✅', body: `${user.display_name}: ${c.title}`, url: '/app/#approve' });
+  ctx.notify(parentIds(ctx.db), { title: 'מחכה לאישור', body: `${user.display_name}: ${c.title}`, url: '/app/#approve' });
 }
 
 // "By the way" bonus: homework done, praise at school. Logged by the kid, priced by the parent.
@@ -122,7 +122,7 @@ export function logBonus(ctx, user, { title, points, note, photoPath }) {
   const s = getSettings(ctx.db);
   const today = dayKey(ctx.now());
   const id = insertChore(ctx, {
-    title: title.trim(), icon: '🌟', points: Number(points) || s.chore_points.small, kind: 'bonus',
+    title: title.trim(), icon: 'star', points: Number(points) || s.chore_points.small, kind: 'bonus',
     assignee_id: user.id, created_by: user.id, day: today, note,
   });
   submitChore(ctx, user, id, { note, photoPath });
@@ -132,7 +132,8 @@ export function logBonus(ctx, user, { title, points, note, photoPath }) {
 export function streakFor(db, userId, endDay, maxDays = 120) {
   let streak = 0;
   let d = endDay;
-  const did = db.prepare("SELECT 1 FROM chores WHERE assignee_id=? AND done_day=? AND status IN ('submitted','approved') LIMIT 1");
+  // Personal to-dos don't count toward the streak (they'd make it free to farm).
+  const did = db.prepare("SELECT 1 FROM chores WHERE assignee_id=? AND done_day=? AND status IN ('submitted','approved') AND kind <> 'personal' LIMIT 1");
   const missed = db.prepare(`SELECT 1 FROM chores WHERE day=? AND kind <> 'mystery' AND (
       (status='expired' AND original_assignee_id=?) OR (grabbed_by IS NOT NULL AND original_assignee_id=? AND assignee_id<>?)) LIMIT 1`);
   for (let i = 0; i < maxDays; i++) {
@@ -163,8 +164,8 @@ export function approveChore(ctx, parent, id, { points = null } = {}) {
       if (bonus > 0) addLedger(ctx, { userId: c.assignee_id, amount: bonus, kind: 'streak', refType: 'chore', refId: id, countsEarned: true, earnedDay: c.done_day, note: `רצף ${streak} ימים` });
     }
     const who = nameOf(ctx.db, c.assignee_id);
-    feed(ctx, { userId: c.assignee_id, text: `${who} סיים/ה "${c.title}" ✨ +${earned}${bonus ? ` (+${bonus} בונוס רצף 🔥${streak})` : ''}`, icon: c.icon, refType: 'chore', refId: id });
-    ctx.notify([c.assignee_id], { title: `אושר! +${earned + bonus} 🎉`, body: c.title, url: '/app/#home' });
+    if (c.kind !== 'personal') feed(ctx, { userId: c.assignee_id, text: `${who} סיים/ה "${c.title}" +${earned}${bonus ? ` (+${bonus} בונוס רצף ${streak} ימים)` : ''}`, icon: c.icon, refType: 'chore', refId: id });
+    ctx.notify([c.assignee_id], { title: `אושר! +${earned + bonus}`, body: c.title, url: '/app/#home' });
   });
   tx();
 }
@@ -174,7 +175,7 @@ export function rejectChore(ctx, parent, id, note) {
   const c = getChore(ctx.db, id);
   if (c.status !== 'submitted') fail('אין מה לדחות כאן');
   voidLedger(ctx, c.ledger_id);
-  if (c.kind === 'bonus') {
+  if (c.kind === 'bonus' || c.kind === 'personal') {
     ctx.db.prepare("UPDATE chores SET status='cancelled', parent_note=? WHERE id=?").run(note || null, id);
   } else {
     ctx.db.prepare("UPDATE chores SET status='open', ledger_id=NULL, done_day=NULL, submitted_at=NULL, parent_note=? WHERE id=?").run(note || null, id);
@@ -187,7 +188,7 @@ export function escalateOverdue(ctx) {
   const { db } = ctx;
   const s = getSettings(db);
   const now = ctx.now();
-  const rows = db.prepare("SELECT * FROM chores WHERE status='open' AND due_at IS NOT NULL AND due_at <= ? AND kind <> 'bonus'").all(now.toISOString());
+  const rows = db.prepare("SELECT * FROM chores WHERE status='open' AND due_at IS NOT NULL AND due_at <= ? AND kind NOT IN ('bonus','personal')").all(now.toISOString());
   for (const c of rows) {
     const late = (now - new Date(c.due_at)) / 60000;
     // Mystery chores just vanish at midnight; nobody owned them.
@@ -199,14 +200,14 @@ export function escalateOverdue(ctx) {
     }
     if (c.overdue_stage < 1) {
       db.prepare('UPDATE chores SET overdue_stage=1 WHERE id=?').run(c.id);
-      ctx.notify([c.assignee_id], { title: 'תזכורת ⏰', body: `"${c.title}" היה אמור להיגמר כבר`, url: '/app/#chores' });
+      ctx.notify([c.assignee_id], { title: 'תזכורת', body: `"${c.title}" היה אמור להיגמר כבר`, url: '/app/#chores' });
     }
     // A chore someone already grabbed belongs to the grabber now: no further steps.
     if (c.grabbed_by || !c.original_assignee_id) continue;
     if (c.overdue_stage < 2 && late >= s.overdue_grab_after_min) {
       db.prepare('UPDATE chores SET overdue_stage=2, grabbable=1 WHERE id=?').run(c.id);
-      feed(ctx, { text: `"${c.title}" של ${nameOf(db, c.assignee_id)} פתוח לתפיסה! מי שעושה — מקבל/ת את הנקודות`, icon: '🎯', refType: 'chore', refId: c.id });
-      ctx.notify(memberIds(db).filter((u) => u !== c.assignee_id), { title: 'מטלה פתוחה לתפיסה 🎯', body: `${c.title} · ${value(c)} נק׳`, url: '/app/#chores' });
+      feed(ctx, { text: `"${c.title}" של ${nameOf(db, c.assignee_id)} פתוח לתפיסה! מי שעושה — מקבל/ת את הנקודות`, icon: 'target', refType: 'chore', refId: c.id });
+      ctx.notify(memberIds(db).filter((u) => u !== c.assignee_id), { title: 'מטלה פתוחה לתפיסה', body: `${c.title} · ${value(c)} נק׳`, url: '/app/#chores' });
     }
     if (c.overdue_stage < 3 && !c.grabbed_by && late >= s.overdue_deduct_after_min) {
       db.transaction(() => {
@@ -220,7 +221,7 @@ export function escalateOverdue(ctx) {
 
 export function houseMood(ctx) {
   const today = dayKey(ctx.now());
-  const rows = ctx.db.prepare("SELECT status, due_at FROM chores WHERE day=? AND kind <> 'bonus' AND status <> 'cancelled'").all(today);
+  const rows = ctx.db.prepare("SELECT status, due_at FROM chores WHERE day=? AND kind NOT IN ('bonus','personal') AND status <> 'cancelled'").all(today);
   const now = ctx.now().toISOString();
   const total = rows.length;
   const approved = rows.filter((r) => r.status === 'approved').length;
@@ -228,8 +229,8 @@ export function houseMood(ctx) {
   const overdue = rows.filter((r) => (r.status === 'open' && r.due_at && r.due_at < now) || r.status === 'expired').length;
   const score = total === 0 ? 70 : Math.max(0, Math.min(100, Math.round(25 + (75 * (approved + 0.6 * submitted)) / total - 12 * overdue)));
   const levels = [
-    [85, 'הבית זורח ✨', '🏡'], [65, 'הבית מחייך', '🙂'], [45, 'הבית קצת עקום', '😐'],
-    [25, 'הבית מתנדנד', '😬'], [0, 'הבית מתפרק!', '🫠'],
+    [85, 'הבית זורח', 'house-line'], [65, 'הבית מחייך', 'smiley'], [45, 'הבית קצת עקום', 'smiley-meh'],
+    [25, 'הבית מתנדנד', 'smiley-nervous'], [0, 'הבית מתפרק!', 'smiley-melting'],
   ];
   const [, label, face] = levels.find(([min]) => score >= min);
   return { score, label, face, total, approved, submitted, overdue };

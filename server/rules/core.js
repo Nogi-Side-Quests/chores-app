@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS = {
   empty_ban_days: 3,              // ban length when a deduction empties the balance
   bounty_window_min: 30,
   request_cost: 60,               // points price of a request without a pass
+  personal_badge_days: 6,         // perfect days (every daily personal item checked) in a week for the honorable-mention badge
   side_quest_points: 0,           // points per finished side quest (badge always given)
   side_quest_monthly_boost: 100,
   side_quests_for_parents: false,
@@ -100,7 +101,7 @@ export function ban(ctx, userId, days, reason, byUserId = null) {
   const until = new Date(ctx.now().getTime() + days * 86400000).toISOString();
   ctx.db.prepare("INSERT INTO penalties (user_id, kind, until, reason, created_by, created_at) VALUES (?, 'ban', ?, ?, ?, ?)")
     .run(userId, until, reason, byUserId, nowIso(ctx));
-  ctx.notify([userId], { title: 'חסימה 🚫', body: reason });
+  ctx.notify([userId], { title: 'חסימה', body: reason });
   return until;
 }
 

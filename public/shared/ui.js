@@ -1,5 +1,37 @@
 // Tiny UI kit, no framework and no build step: h() builds DOM, plus toasts, modals,
 // confetti, a silly "boing" sound and the goofy avatars.
+// Icons: Phosphor Icons (MIT, vendored in /vendor/phosphor). In any text passed to h(),
+// ":i:name:" becomes that icon, e.g. "Saved :i:check:".
+
+export const ic = (name, cls = '') => {
+  const el = document.createElement('i');
+  el.className = `ph ph-${/^[a-z0-9-]+$/.test(name || '') ? name : 'star'}${cls ? ` ${cls}` : ''}`;
+  el.setAttribute('aria-hidden', 'true');
+  return el;
+};
+const MARK = /:i:([a-z0-9-]+):/g;
+function textWithIcons(str) {
+  if (!str.includes(':i:')) return [document.createTextNode(str)];
+  const out = [];
+  let last = 0;
+  for (const m of str.matchAll(MARK)) {
+    if (m.index > last) out.push(document.createTextNode(str.slice(last, m.index)));
+    out.push(ic(m[1]));
+    last = m.index + m[0].length;
+  }
+  if (last < str.length) out.push(document.createTextNode(str.slice(last)));
+  return out;
+}
+
+// Icon choices offered in the chore / store / quest forms (all Phosphor names).
+export const ICON_CHOICES = [
+  ['broom', 'מטאטא'], ['fork-knife', 'סכו״ם'], ['bowl-food', 'קערה'], ['spray-bottle', 'ספריי ניקוי'], ['trash', 'זבל'],
+  ['t-shirt', 'כביסה'], ['basket', 'סל כביסה'], ['bed', 'מיטה'], ['couch', 'סלון'], ['drop', 'שטיפה'], ['toilet', 'שירותים'],
+  ['dog', 'כלב'], ['baby', 'תינוק/ת'], ['plant', 'צמחים'], ['car', 'רכב'], ['shopping-cart', 'קניות'], ['books', 'שיעורים'],
+  ['book-open', 'קריאה'], ['phone', 'טלפון'], ['heart', 'לב'], ['star', 'כוכב'], ['push-pin', 'נעץ'], ['check-circle', 'וי'],
+  ['gift', 'מתנה'], ['cookie', 'פינוק'], ['film-slate', 'סרט'], ['game-controller', 'משחק'], ['pizza', 'אוכל'], ['ticket', 'כרטיס'],
+  ['arrows-clockwise', 'החלפה'], ['map-trifold', 'מפה'], ['archive', 'מגירה'], ['dress', 'ארון'], ['envelope-simple', 'פתק'], ['brain', 'מוח'],
+];
 
 export function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -13,7 +45,8 @@ export function h(tag, props = {}, ...kids) {
   }
   for (const kid of kids.flat(Infinity)) {
     if (kid == null || kid === false) continue;
-    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    if (kid instanceof Node) el.append(kid);
+    else el.append(...textWithIcons(String(kid)));
   }
   return el;
 }
@@ -107,12 +140,18 @@ const HATS = {
 
 export function avatar(user, size = 44, extra = '') {
   const a = user?.avatar || {};
-  const tilt = ((user?.id || 1) * 37) % 14 - 7;
+  const id = user?.id || 1;
+  const tilt = (id * 37) % 14 - 7;
+  const look = [[-2, 0], [2, 1], [0, -2], [1, 2], [-1, -1], [2, -1]][id % 6]; // where the pupils point
+  const mouth = ['M24 46 Q32 53 40 46', 'M25 47 Q32 50 39 45', 'M26 46 L38 46', 'M24 45 Q32 54 40 45 Z', 'M26 48 Q32 44 38 48', 'M25 46 Q29 50 32 46 Q35 50 39 46'][id % 6];
   const wrap = h('span', { class: `avatar ${extra}`, title: user?.display_name || '', style: { width: `${size}px`, height: `${size}px`, '--tilt': `${tilt}deg` } });
+  const color = /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : '#9b5cff';
   wrap.innerHTML = `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">
-    <path d="M8 34 Q6 14 30 12 Q58 10 56 36 Q58 58 32 58 Q6 60 8 34 Z" fill="${a.color || '#9b5cff'}" stroke="#141019" stroke-width="3"/>
+    <path d="M8 34 Q6 14 30 12 Q58 10 56 36 Q58 58 32 58 Q6 60 8 34 Z" fill="${color}" stroke="#141019" stroke-width="3"/>
     ${HATS[a.hat] || ''}
-    <text x="32" y="45" text-anchor="middle" font-size="26">${(a.face || '🙂').replace(/[<>&]/g, '')}</text></svg>`;
+    <circle cx="24" cy="33" r="7" fill="#fff" stroke="#141019" stroke-width="2.5"/><circle cx="41" cy="31" r="8" fill="#fff" stroke="#141019" stroke-width="2.5"/>
+    <circle cx="${24 + look[0]}" cy="${33 + look[1]}" r="3" fill="#141019"/><circle cx="${41 + look[0]}" cy="${31 + look[1]}" r="3.4" fill="#141019"/>
+    <path d="${mouth}" fill="${mouth.endsWith('Z') ? '#141019' : 'none'}" stroke="#141019" stroke-width="3" stroke-linecap="round"/></svg>`;
   return wrap;
 }
 
