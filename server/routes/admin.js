@@ -101,7 +101,7 @@ export function adminRouter(ctx) {
   }));
   crud('store', 'store_items', ['name', 'icon', 'price', 'kind', 'needs_approval', 'active'], (b) => ({
     name: need(b, 'name'), icon: b.icon || 'gift', price: Math.max(0, Number(b.price) || 0),
-    kind: ['reward', 'swap', 'request_pass'].includes(b.kind) ? b.kind : 'reward', needs_approval: bool(b.needs_approval),
+    kind: ['reward', 'swap', 'request_pass', 'streak_freeze'].includes(b.kind) ? b.kind : 'reward', needs_approval: bool(b.needs_approval),
     active: b.active === false || b.active === 0 ? 0 : 1,
   }));
   crud('quests', 'quest_pool', ['text', 'icon', 'needs_proof', 'active'], (b) => ({

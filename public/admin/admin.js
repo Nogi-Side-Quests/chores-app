@@ -74,12 +74,11 @@ function userForm(u = {}) {
     { name: 'role', label: 'תפקיד', type: 'select', value: u.role || 'member', options: [['member', 'בן/בת בית (עושה מטלות)'], ['parent', 'הורה (מאשר/ת, משבץ/ת, מעניש/ה)']] },
     { name: 'can_baby_duty', label: 'בתורנות תינוקת', type: 'checkbox', value: u.can_baby_duty },
     { name: 'color', label: 'צבע', type: 'color', value: a.color || '#9b5cff' },
-    { name: 'hat', label: 'כובע', type: 'select', value: a.hat || '', options: [['', 'בלי'], ['crown', 'כתר'], ['cap', 'כובע מצחייה'], ['horns', 'קרניים'], ['bow', 'פפיון'], ['propeller', 'פרופלור'], ['antenna', 'אנטנות']] },
     { name: 'is_active', label: 'פעיל/ה', type: 'checkbox', value: u.id ? u.is_active : true },
     ...(u.id ? [] : [{ name: 'password', label: 'סיסמה', type: 'password' }]),
   ]);
 }
-const userBody = (v) => ({ username: v.username, display_name: v.display_name, role: v.role, can_baby_duty: v.can_baby_duty, is_active: v.is_active, avatar: { color: v.color, hat: v.hat }, password: v.password });
+const userBody = (v) => ({ username: v.username, display_name: v.display_name, role: v.role, can_baby_duty: v.can_baby_duty, is_active: v.is_active, avatar: { color: v.color }, password: v.password });
 
 async function usersTab() {
   return h('div', {},
@@ -155,9 +154,9 @@ const roles = listTab('roles', (r) => [
 const store = listTab('store', (i) => [
   { name: 'name', label: 'פריט', value: i.name }, { name: 'icon', label: 'אייקון', type: 'select', value: i.icon || 'gift', options: ICON_CHOICES },
   { name: 'price', label: 'מחיר', type: 'number', value: i.price ?? 30 },
-  { name: 'kind', label: 'סוג', type: 'select', value: i.kind || 'reward', options: [['reward', 'פרס רגיל'], ['swap', 'החלפת מטלה/משמרת'], ['request_pass', 'כרטיס בקשה']] },
+  { name: 'kind', label: 'סוג', type: 'select', value: i.kind || 'reward', options: [['reward', 'פרס רגיל'], ['swap', 'החלפת מטלה/משמרת'], ['request_pass', 'כרטיס בקשה'], ['streak_freeze', 'הקפאת רצף']] },
   { name: 'needs_approval', label: 'המימוש צריך אישור הורה (הקנייה תמיד מיידית)', type: 'checkbox', value: i.id ? i.needs_approval : true },
-], 'פריט', (i) => [h('strong', {}, `:i:${i.icon}: ${i.name}`), h('div', { class: 'muted small' }, `${i.price} נק׳ · ${{ reward: 'פרס', swap: 'החלפה', request_pass: 'כרטיס בקשה' }[i.kind]}${i.needs_approval ? ' · מימוש באישור הורה' : ' · מימוש מיידי'}`)]);
+], 'פריט', (i) => [h('strong', {}, `:i:${i.icon}: ${i.name}`), h('div', { class: 'muted small' }, `${i.price} נק׳ · ${{ reward: 'פרס', swap: 'החלפה', request_pass: 'כרטיס בקשה', streak_freeze: 'הקפאת רצף' }[i.kind]}${i.needs_approval ? ' · מימוש באישור הורה' : ' · מימוש מיידי'}`)]);
 
 const quests = listTab('quests', (q) => [
   { name: 'text', label: 'משימת צד', value: q.text }, { name: 'icon', label: 'אייקון', type: 'select', value: q.icon || 'map-trifold', options: ICON_CHOICES },

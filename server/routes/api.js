@@ -74,7 +74,7 @@ export function apiRouter(ctx) {
     const s = getSettings(db);
     const seeAll = u.role === 'parent' || s.balances_public;
     const users = db.prepare(`SELECT ${PUBLIC_USER} FROM users WHERE is_active=1 ORDER BY role DESC, id`).all().map((x) => ({
-      ...x, avatar: JSON.parse(x.avatar), balance: seeAll || x.id === u.id ? balance(db, x.id) : null,
+      ...x, avatar: JSON.parse(x.avatar), level: x.role === 'member' ? social.levelInfo(social.lifetimeXp(db, x.id)).level : null, balance: seeAll || x.id === u.id ? balance(db, x.id) : null,
     }));
     const today = dayKey(ctx.now());
     return {
@@ -84,6 +84,9 @@ export function apiRouter(ctx) {
         goal: store.goalOf(ctx, u.id), streak: chores.streakFor(db, u.id, today) || chores.streakFor(db, u.id, addDays(today, -1)),
         passes: db.prepare("SELECT COUNT(*) AS n FROM inventory WHERE user_id=? AND kind='request_pass' AND status='owned'").get(u.id).n,
         badges: db.prepare('SELECT * FROM badges WHERE user_id=? ORDER BY id DESC').all(u.id),
+        level: social.levelInfo(social.lifetimeXp(db, u.id)),
+        week: chores.weekStrip(ctx, u.id),
+        freezes: db.prepare("SELECT COUNT(*) AS n FROM inventory WHERE user_id=? AND kind='streak_freeze' AND status='owned'").get(u.id).n,
       },
       users,
       dnd: social.dndMap(ctx),

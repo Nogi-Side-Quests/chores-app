@@ -45,6 +45,7 @@ export function seed(db) {
       ['פרס גדול', 'gift', 300, 'reward', 1],
       ['החלפת מטלה', 'arrows-clockwise', 40, 'swap', 1],
       ['כרטיס בקשה', 'ticket', 60, 'request_pass', 0],
+      ['הקפאת רצף: יום שפספסת לא מאפס את הרצף', 'snowflake', 50, 'streak_freeze', 0],
     ]) item.run(...i);
 
     const q = db.prepare('INSERT INTO quest_pool (text, icon, needs_proof) VALUES (?,?,?)');

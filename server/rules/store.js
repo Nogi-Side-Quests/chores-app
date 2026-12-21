@@ -32,6 +32,7 @@ export function useItem(ctx, user, invId, note = null) {
   if (inv.status !== 'owned') fail(inv.status === 'pending' ? 'כבר מחכה לאישור הורה' : 'כבר מימשת את זה');
   if (inv.kind === 'swap') fail('החלפה משתמשים בה ממסך המטלות ()');
   if (inv.kind === 'request_pass') fail('כרטיס בקשה משתמשים בו כששולחים בקשה');
+  if (inv.kind === 'streak_freeze') fail('הקפאת רצף נוצלת לבד, ביום שפספסת');
   assertNotBanned(ctx, user.id);
   if (!inv.needs_approval) {
     ctx.db.prepare("UPDATE inventory SET status='used', use_note=?, requested_at=?, decided_at=? WHERE id=?").run(note, nowIso(ctx), nowIso(ctx), invId);

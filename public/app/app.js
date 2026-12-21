@@ -1,7 +1,7 @@
 // The phone app (installable PWA). Hash routes = screens. Plain ES modules, no build step.
 import { api, act } from '../shared/api.js';
 import {
-  h, ic, ICON_CHOICES, toast, modal, ask, confirmBox, confetti, boing, avatar, fmtTime, fmtDate, fmtDay, ago, WEEKDAYS, localInput,
+  h, ic, ICON_CHOICES, toast, modal, ask, choose, confirmBox, confetti, boing, avatar, fmtTime, fmtDate, fmtDay, ago, WEEKDAYS, localInput,
 } from '../shared/ui.js';
 
 const S = { boot: null, users: {}, chores: [], approvals: null };
@@ -39,10 +39,30 @@ async function render() {
 window.addEventListener('hashchange', render);
 
 function renderNav(route) {
-  const items = [['home', ':i:house:', 'בית'], ['chores', ':i:broom:', 'מטלות'], ['feed', ':i:megaphone:', 'פיד'], ['store', ':i:shopping-cart:', 'חנות'], ['more', ':i:list:', 'עוד']];
-  if (isParent()) items.splice(2, 0, ['approve', ':i:check-circle:', 'אישורים']);
-  document.getElementById('nav').replaceChildren(...items.map(([r, i, t]) =>
-    h('a', { href: `#${r}`, class: route === r ? 'on' : '' }, h('span', { class: 'i' }, i), h('span', {}, t))));
+  const items = isParent()
+    ? [['home', 'house', 'בית'], ['chores', 'broom', 'מטלות'], ['+'], ['approve', 'check-circle', 'אישורים'], ['more', 'dots-three-circle', 'עוד']]
+    : [['home', 'house', 'בית'], ['chores', 'broom', 'מטלות'], ['+'], ['store', 'storefront', 'חנות'], ['more', 'dots-three-circle', 'עוד']];
+  document.getElementById('nav').replaceChildren(...items.map(([r, i, t]) => r === '+'
+    ? h('button', { class: 'plus', 'aria-label': 'הוספה', onclick: quickAdd }, ic('plus'))
+    : h('a', { href: `#${r}`, class: route === r ? 'on' : '' }, h('span', { class: 'i' }, ic(i)), h('span', {}, t))));
+}
+
+// The big + button: the most common "add" actions for this person.
+async function quickAdd() {
+  const acts = isParent()
+    ? [['chore', 'push-pin', 'מטלה חדשה'], ['shift', 'baby', `משמרת ${S.boot.settings.baby_name}`], ['event', 'calendar-blank', 'אירוע ביומן'], ['post', 'chat-circle', 'פוסט בפיד']]
+    : [['personal', 'list-checks', 'משימה אישית'], ['bonus', 'star', 'בונוס "דרך אגב"'], ['bounty', 'handshake', 'טובה תמורת נקודות'], ['post', 'chat-circle', 'פוסט בפיד']];
+  const k = await choose('מה מוסיפים?', acts);
+  if (k === 'chore') return newChore();
+  if (k === 'shift') return newShift(await api('/api/shifts'));
+  if (k === 'event') return newEvent();
+  if (k === 'personal') return addPersonal();
+  if (k === 'bonus') return logBonus();
+  if (k === 'bounty') return newBounty();
+  if (k === 'post') {
+    const v = await ask('פוסט בפיד', [{ name: 'text', label: 'מה קורה?', type: 'textarea' }], 'לפרסם');
+    if (v?.text && await act(() => api('/api/feed', { method: 'POST', body: v }), 'פורסם')) location.hash = '#feed';
+  }
 }
 
 function loginScreen() {
@@ -55,9 +75,9 @@ function loginScreen() {
   } },
   h('label', { class: 'field' }, 'שם משתמש', h('input', { name: 'username', autocomplete: 'username', autocapitalize: 'none', required: true })),
   h('label', { class: 'field' }, 'סיסמה', h('input', { name: 'password', type: 'password', autocomplete: 'current-password', required: true })),
-  h('button', { class: 'btn primary' }, 'כניסה'));
+  h('button', { class: 'btn primary', style: { justifyContent: 'center' } }, 'כניסה'));
   view().replaceChildren(h('div', { class: 'login' },
-    h('div', { class: 'house', 'data-level': '3' }, h('div', { class: 'chimney' }), h('div', { class: 'roof' }), h('div', { class: 'body' }, h('div', { class: 'win a' }), h('div', { class: 'win b' }), h('div', { class: 'door' })), h('div', { class: 'face' }, ':i:smiley-wink:')),
+    h('img', { src: '/art/pirur-calm.png', alt: 'פירור', class: 'login-pirur' }),
     h('h1', { class: 'center' }, 'הבית המשובש'), h('div', { class: 'card' }, form),
     h('p', { class: 'muted center' }, 'שם משתמש וסיסמה מקבלים מהמנהל/ת.')));
 }
@@ -66,77 +86,134 @@ const reload = () => render();
 const header = (title, ...right) => h('div', { class: 'row between head' }, h('h2', {}, title), h('div', { class: 'row' }, ...right));
 
 // ---------------- home ----------------
+// Pirur and the room react to the house mood score (0-100) from the server.
+function moodScene(score) {
+  const calm = score >= 45;
+  const say = score >= 75 ? 'אני מאושר!' : score >= 60 ? 'נעים פה' : score >= 30 ? 'אממ... בלגן' : 'גררר!!';
+  const filter = score >= 60 ? 'none' : score >= 30 ? 'saturate(.85) brightness(.97)' : 'saturate(.6) brightness(.88) sepia(.15)';
+  return h('div', { class: 'scene' },
+    h('img', { class: 'room', src: '/art/room.jpg', alt: '', style: { filter } }),
+    h('div', { class: 'haze', style: { opacity: score < 30 ? 1 : score < 60 ? 0.5 : 0 } }),
+    h('div', { class: `pirur ${calm ? '' : 'feral'}` },
+      h('img', { src: '/art/pirur-calm.png', alt: 'פירור רגוע', style: { opacity: calm ? 1 : 0 } }),
+      h('img', { class: 'feral', src: '/art/pirur-feral.png', alt: 'פירור כועס', style: { opacity: calm ? 0 : 1 } })),
+    h('div', { class: 'bub' }, say));
+}
+const moodColor = (x) => (x < 25 ? 'var(--pink2)' : x < 50 ? 'var(--peach2)' : x < 75 ? 'var(--yel2)' : 'var(--mint2)');
+const DAY_LETTERS = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
+
 async function home() {
   const b = S.boot;
   const m = me();
-  const levelOf = (score) => (score >= 85 ? 0 : score >= 65 ? 1 : score >= 45 ? 2 : score >= 25 ? 3 : 4);
-  const chores = await api('/api/chores');
+  const [chores, personal, quest] = await Promise.all([api('/api/chores'), api('/api/personal'), api('/api/quests')]);
   const mine = chores.filter((c) => c.assignee_id === m.id && c.status === 'open' && c.kind !== 'personal');
+  const mystery = chores.filter((c) => c.kind === 'mystery' && c.status === 'open' && !c.assignee_id && m.role === 'member');
+  const lv = m.level;
   const myWin = b.winners.filter((w) => w.user_id === m.id && !w.dinner_choice);
+  const daily = personal.items.filter((i) => i.repeat === 'daily');
+  const togglePersonal = (it) => async () => { if (await act(() => api(`/api/personal/${it.id}/check`, { method: 'POST', body: { done: !it.done_today } }))) { if (!it.done_today) boing('ding'); reload(); } };
 
   return h('div', {},
-    h('div', { class: 'row between' },
-      h('div', { class: 'row' }, avatar(m, 52), h('div', {}, h('div', { class: 'muted small' }, b.settings.household_name), h('h1', {}, `היי ${m.display_name}`))),
-      h('div', { class: 'stat' }, h('div', { class: 'points big' }, m.balance), h('div', { class: 'muted small' }, 'נקודות'))),
+    h('div', { class: 'row between top' },
+      h('div', { class: 'row' }, avatar(m, 46), h('div', {}, h('b', { class: 'hello' }, `היי ${m.display_name}!`), h('div', { class: 'muted small' }, m.role === 'member' ? `רמה ${lv.level} · ${lv.title}` : b.settings.household_name))),
+      h('div', { class: 'row' },
+        m.role === 'member' && h('span', { class: 'chip', title: 'רצף' }, ic('fire', 'fire'), m.streak),
+        h('span', { class: 'chip', title: 'נקודות' }, ic('star', 'pt'), m.balance))),
     m.ban && h('div', { class: 'card warn flat' }, `:i:prohibit: חסימה עד ${fmtDate(m.ban.until)}: ${m.ban.reason}. החנות והבקשות נעולות.`),
-    h('div', { class: 'card hot' },
-      h('div', { class: 'house', 'data-level': levelOf(b.mood.score) },
-        h('div', { class: 'chimney' }), h('div', { class: 'roof' }),
-        h('div', { class: 'body' }, h('div', { class: 'win a' }), h('div', { class: 'win b' }), h('div', { class: 'door' })),
-        h('div', { class: 'face' }, ic(b.mood.face))),
-      h('div', { class: 'row between' }, h('strong', {}, `מצב הבית: ${b.mood.label}`), h('span', { class: 'muted small' }, `${b.mood.approved}/${b.mood.total} היום`)),
-      h('div', { class: 'meter' }, h('b', { style: { width: `${b.mood.score}%` } }))),
-    h('div', { class: 'grid2' },
-      h('div', { class: 'card tile flat' }, h('span', { class: 'big' }, ':i:hourglass:'), h('strong', {}, fmtPts(m.pending)), h('div', { class: 'muted small' }, 'מחכות לאישור')),
-      h('div', { class: 'card tile flat' }, h('span', { class: 'big' }, ':i:fire:'), h('strong', {}, `${m.streak} ימים`), h('div', { class: 'muted small' }, `רצף · ב-${b.settings.streak_days} בונוס ${b.settings.streak_bonus_pct}%`))),
-    m.goal && h('div', { class: 'card' }, h('div', { class: 'row between' }, h('strong', {}, `:i:target: חוסכים ל: :i:${m.goal.item.icon}: ${m.goal.item.name}`), h('span', { class: 'points' }, `${m.goal.balance}/${m.goal.item.price}`)),
-      h('div', { class: 'meter' }, h('b', { style: { width: `${m.goal.pct}%` } }))),
-    ...myWin.map((w) => h('div', { class: 'card hot' }, h('strong', {}, ':i:trophy: ניצחת את השבוע! איזו ארוחה הורה מכין?'),
-      h('button', { class: 'btn primary', onclick: async () => {
+
+    h('div', { class: 'card scene-card' },
+      h('h3', { class: 'row between' }, h('span', {}, 'פירור ומצב הבית'), h('span', { class: 'pill' }, b.mood.score < 18 ? 'מוזנח' : b.mood.score < 40 ? 'מבולגן' : b.mood.score < 60 ? 'בסדר' : b.mood.score < 75 ? 'נקי' : 'מבריק')),
+      moodScene(b.mood.score),
+      h('div', { class: 'mood' }, ic('smiley-sad'), h('div', { class: 'moodbar' }, h('i', { style: { width: `${b.mood.score}%`, background: moodColor(b.mood.score) } })), ic('smiley-wink')),
+      h('div', { class: 'muted small center' }, `היום: ${b.mood.approved} אושרו · ${b.mood.submitted} מחכות לאישור · ${b.mood.overdue} באיחור · מתוך ${b.mood.total}`)),
+
+    m.role === 'member' && h('div', { class: 'card lav' },
+      h('div', { class: 'lvl' }, h('span', {}, `רמה ${lv.level}`), h('span', {}, `${lv.into}/${lv.need} XP`), h('span', {}, `רמה ${lv.level + 1} `, ic('gift'))),
+      h('div', { class: 'xpbar' }, h('i', { style: { width: `${Math.round((100 * lv.into) / lv.need)}%` } })),
+      h('div', { class: 'week' }, m.week.map((d) => h('div', { class: `day ${d.done ? 'done' : ''} ${d.frozen ? 'frozen' : ''} ${d.today ? 'today' : ''}` },
+        h('span', {}, d.done ? ic('check') : d.frozen ? ic('snowflake') : d.today ? DAY_LETTERS[new Date(`${d.day}T12:00:00`).getDay()] : ''),
+        d.today ? 'היום' : DAY_LETTERS[new Date(`${d.day}T12:00:00`).getDay()]))),
+      h('div', { class: 'muted small', style: { marginTop: '.5rem' } }, `רצף ${m.streak} ימים · ב-${b.settings.streak_days} ימים בונוס ${b.settings.streak_bonus_pct}%${m.freezes ? ` · ${m.freezes} הקפאות רצף` : ''}${m.pending ? ` · ${m.pending} נק׳ מחכות לאישור` : ''}`)),
+
+    ...myWin.map((w) => h('div', { class: 'card yel' }, h('h3', {}, ':i:trophy: ניצחת את השבוע!'), h('p', {}, 'איזו ארוחה הורה מכין לך?'),
+      h('button', { class: 'btn', onclick: async () => {
         const v = await ask('ארוחת הניצחון', [{ name: 'choice', label: 'מה בא לך?', placeholder: 'סושי...' }], 'לשלוח');
-        if (v?.choice && await act(() => api(`/api/dinner/${w.week_start}/choice`, { method: 'POST', body: v }), 'נשלח להורים :i:bowl-food:')) reload();
+        if (v?.choice && await act(() => api(`/api/dinner/${w.week_start}/choice`, { method: 'POST', body: v }), 'נשלח להורים')) reload();
       } }, 'לבחור ארוחה'))),
-    ...(isParent() ? b.winners.filter((w) => w.dinner_choice).map((w) => h('div', { class: 'card' },
+    ...(isParent() ? b.winners.filter((w) => w.dinner_choice).map((w) => h('div', { class: 'card yel' },
       `:i:bowl-food: ${name(w.user_id)} ניצח/ה ובחר/ה: `, h('strong', {}, w.dinner_choice), ' ',
-      h('button', { class: 'btn small good', onclick: async () => (await act(() => api(`/api/dinner/${w.week_start}/${w.user_id}/made`, { method: 'POST' }), 'בתיאבון!')) && reload() }, 'הוכן :i:check:'))) : []),
+      h('button', { class: 'btn small good', onclick: async () => (await act(() => api(`/api/dinner/${w.week_start}/${w.user_id}/made`, { method: 'POST' }), 'בתיאבון!')) && reload() }, 'הוכן'))) : []),
+
+    m.role === 'member' && h('div', {},
+      h('h3', { class: 'row between' }, h('span', {}, 'המשימות של היום'), h('a', { href: '#chores', class: 'small' }, 'הכל')),
+      mystery.map(taskRow), mine.slice(0, 6).map(taskRow),
+      !mine.length && !mystery.length && h('div', { class: 'card flat muted' }, 'אין משימות פתוחות. פירור מרוצה.')),
+
+    h('div', { class: 'card mint' },
+      h('h3', { class: 'row between' }, h('span', {}, ':i:list-checks: המשימות האישיות שלי'), h('button', { class: 'btn small ghost', onclick: addPersonal }, ic('plus'))),
+      daily.length ? h('div', { class: 'stack', style: { gap: '.35rem' } }, daily.map((it) => h('label', { class: 'row' },
+        h('input', { type: 'checkbox', checked: it.done_today, onchange: togglePersonal(it) }), `:i:${it.icon}: `, it.title)))
+        : h('p', { class: 'muted small' }, 'למשל: להאכיל את הכלבים, שיעורי בית, לסמס לסבתא.'),
+      h('div', { class: 'resp' }, ic('hand-heart'), h('div', { class: 'grow' }, h('b', {}, 'ציון לשבח: אחריות אישית'),
+        h('div', { class: 'meter' }, h('b', { style: { width: `${Math.min(100, Math.round((100 * personal.week.perfect_days) / Math.max(1, personal.week.target)))}%` } }))),
+      h('span', {}, `${personal.week.perfect_days}/${personal.week.target}`)),
+      h('div', { class: 'muted small' }, 'מתאפס כל יום · רק את/ה רואה אותן')),
+
+    quest.mine && h('div', { class: 'card yel' }, h('h3', { class: 'row between' }, h('span', {}, ':i:map-trifold: משימת צד שבועית'), h('span', { class: 'pill' }, 'תג')),
+      h('div', { style: { marginBottom: '.5rem' } }, `:i:${quest.mine.quest_icon}: ${quest.mine.quest_text}`),
+      quest.mine.status === 'open' ? h('a', { class: 'btn', href: '#quests' }, 'סיימתי') : h('span', { class: 'pill' }, quest.mine.status === 'approved' ? 'הושלם' : 'מחכה לבדיקה')),
+
+    m.goal && h('div', { class: 'card pink' }, h('h3', {}, ':i:target: החיסכון שלי'), savingsRing(m.goal)),
+
     h('div', { class: 'grid2' },
-      tile(':i:calendar-blank:', 'יומן', '#calendar'), tile(':i:baby:', `תורנות ${b.settings.baby_name}`, '#baby'),
-      tile(':i:map-trifold:', 'משימת צד', '#quests'), tile(':i:trophy:', 'טבלה', '#board')),
-    h('div', { class: 'card' }, h('div', { class: 'row between' }, h('strong', {}, 'המטלות שלי עכשיו'), h('a', { href: '#chores' }, 'הכל')),
-      mine.length ? h('div', { class: 'list' }, mine.slice(0, 5).map(choreRow)) : h('p', { class: 'muted' }, 'אין מטלות פתוחות. הבית אומר תודה :i:hands-praying:')));
+      tile('calendar-blank', 'יומן', '#calendar'), tile('baby', `תורנות ${b.settings.baby_name}`, '#baby'),
+      tile('trophy', 'דירוג', '#board'), tile('chat-circle', 'פיד', '#feed')));
 }
-const tile = (icon, label, href) => h('a', { class: 'card tile flat', href }, h('span', { class: 'big' }, icon), h('strong', {}, label));
+const tile = (icon, label, href) => h('a', { class: 'card tile flat', href }, h('span', { class: 'big' }, ic(icon)), h('strong', {}, label));
+
+function savingsRing(goal) {
+  const r = 40; const c = 2 * Math.PI * r;
+  const svg = `<svg class="ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="48" fill="#fffaf0" stroke="#5a4632" stroke-width="1.5"/><circle cx="60" cy="60" r="${r}" fill="none" stroke="#fffaf0" stroke-width="14"/><circle cx="60" cy="60" r="${r}" fill="none" stroke="#d99a9a" stroke-width="14" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - goal.pct / 100)).toFixed(1)}" transform="rotate(-90 60 60)" stroke-linecap="round"/><text x="60" y="66" text-anchor="middle" font-weight="900" font-size="20" fill="#4a3a2a">${goal.pct}%</text></svg>`;
+  const ring = h('span', {}); ring.innerHTML = svg;
+  const left = Math.max(0, goal.item.price - goal.balance);
+  return h('div', { class: 'row', style: { gap: '1rem' } }, ring,
+    h('div', {}, h('b', {}, `:i:${goal.item.icon}: ${goal.item.name}`), h('div', { class: 'small' }, `${goal.balance} / ${goal.item.price} `, ic('star', 'pt')),
+      h('div', { class: 'muted small' }, left ? `עוד ${left} נקודות!` : 'יש לך מספיק! אפשר לקנות.')));
+}
 
 // ---------------- chores ----------------
 let choreTab = 'mine';
-function choreRow(c) {
+function taskRow(c) {
   const overdue = c.status === 'open' && c.due_at && new Date(c.due_at) < new Date();
   const pts = Math.round(c.points * c.multiplier);
   const actions = [];
   const m = me();
   if (c.status === 'open' && c.assignee_id === m.id) {
-    actions.push(h('button', { class: 'btn small good', onclick: () => submitChore(c) }, 'סיימתי'));
-    if (c.kind !== 'mystery') actions.push(h('button', { class: 'btn small ghost', onclick: () => proposeSwap('chore', c) }, ':i:arrows-clockwise:'));
+    actions.push(h('button', { class: 'btn small', onclick: () => submitChore(c) }, 'סיימתי'));
+    if (c.kind !== 'mystery') actions.push(h('button', { class: 'btn small ghost', title: 'החלפה', onclick: () => proposeSwap('chore', c) }, ic('arrows-clockwise')));
   }
   if (c.status === 'open' && c.grabbable && m.role === 'member' && (c.original_assignee_id !== m.id || c.kind === 'mystery') && c.assignee_id !== m.id)
-    actions.push(h('button', { class: 'btn small amber', onclick: async () => { if (await act(() => api(`/api/chores/${c.id}/grab`, { method: 'POST' }), 'תפסת! :i:person-simple-run:')) { boing(); reload(); } } }, 'לתפוס'));
-  if (isParent() && c.status !== 'approved') actions.push(h('button', { class: 'btn small ghost', onclick: async () => { if (await confirmBox(`למחוק את "${c.title}"?`, 'למחוק') && await act(() => api(`/api/chores/${c.id}`, { method: 'DELETE' }), 'נמחק')) reload(); } }, ':i:trash:'));
-  const statusPill = {
-    open: overdue ? h('span', { class: 'pill bad' }, c.grabbable ? 'פתוח לתפיסה :i:target:' : 'באיחור') : null,
-    submitted: h('span', { class: 'pill warn' }, 'מחכה לאישור'),
-    approved: h('span', { class: 'pill good' }, 'אושר :i:check:'),
-    expired: h('span', { class: 'pill bad' }, 'פג'),
-  }[c.status];
-  return h('div', { class: `chore ${c.status === 'approved' ? 'done' : ''}` },
-    h('span', { class: 'ico' }, ic(c.icon)),
-    h('div', { class: 'grow' },
-      h('div', {}, h('strong', {}, c.title), ' ', c.kind === 'mystery' && h('span', { class: 'pill violet' }, `מסתורין ×${c.multiplier}`), ' ', c.photo_required ? ':i:camera:' : ''),
-      h('div', { class: 'muted small row' },
-        c.assignee_id ? h('span', { class: 'row' }, avatar(U(c.assignee_id), 20), name(c.assignee_id)) : h('span', {}, 'לכל מי שרוצה'),
-        c.due_at && h('span', {}, `עד ${fmtTime(c.due_at)}`), statusPill),
-      c.parent_note && h('div', { class: 'small' }, `:i:chat-circle: ${c.parent_note}`)),
-    h('div', { class: 'stack', style: { alignItems: 'flex-end' } }, h('span', { class: 'points' }, `+${pts}`), h('div', { class: 'row' }, actions)));
+    actions.push(h('button', { class: 'btn small', onclick: async () => { if (await act(() => api(`/api/chores/${c.id}/grab`, { method: 'POST' }), 'תפסת!')) { boing(); reload(); } } }, 'לתפוס'));
+  if (c.status === 'submitted') actions.push(h('span', { class: 'btn small wait' }, 'ממתין לאישור'));
+  if (isParent() && !['approved', 'expired', 'cancelled'].includes(c.status)) actions.push(h('button', { class: 'btn small ghost', title: 'מחיקה', onclick: async () => { if (await confirmBox(`למחוק את "${c.title}"?`, 'למחוק') && await act(() => api(`/api/chores/${c.id}`, { method: 'DELETE' }), 'נמחק')) reload(); } }, ic('trash')));
+  const meta = [
+    h('span', {}, `${pts} `, ic('star', 'pt')),
+    c.kind === 'mystery' && h('span', {}, `×${c.multiplier} · הראשון שתופס`),
+    c.due_at && h('span', {}, `עד ${fmtTime(c.due_at)}`),
+    c.photo_required && h('span', {}, ic('camera'), 'צילום הוכחה'),
+    c.assignee_id && c.assignee_id !== m.id && h('span', {}, name(c.assignee_id)),
+    !c.assignee_id && c.kind !== 'mystery' && h('span', {}, 'פתוח לכולם'),
+    overdue && h('span', { class: 'pill bad' }, c.grabbable ? 'באיחור, פתוח לתפיסה' : 'באיחור'),
+    c.status === 'approved' && h('span', { class: 'pill' }, 'אושר'),
+    c.status === 'expired' && h('span', { class: 'pill bad' }, 'פג'),
+  ];
+  return h('div', { class: `task ${c.kind === 'mystery' ? 'mystery' : ''} ${c.status === 'approved' ? 'done' : ''}` },
+    h('div', { class: `ic c${c.id % 6}` }, ic(c.kind === 'mystery' ? 'gift' : c.icon)),
+    h('div', { class: 't' }, h('b', {}, c.kind === 'mystery' ? `משימת מסתורין: ${c.title}` : c.title), h('small', {}, meta),
+      c.parent_note && h('small', {}, ic('chat-circle'), c.parent_note)),
+    actions.length ? h('div', { class: 'acts' }, actions) : null);
 }
+const choreRow = taskRow;
 
 async function submitChore(c) {
   const fields = [{ name: 'note', label: 'הערה (לא חובה)', type: 'textarea' }];
@@ -183,7 +260,7 @@ async function choresView() {
       m.role === 'member' && choreTab !== 'personal' && h('button', { class: 'btn small', onclick: logBonus }, ':i:star: בונוס')),
     h('div', { class: 'tabs' }, tabs.map(([k, t]) => h('button', { class: `btn small ${choreTab === k ? 'on' : ''}`, onclick: () => { choreTab = k; reload(); } }, t))),
     choreTab === 'personal' ? await personalList()
-      : h('div', { class: 'card flat' }, body.length ? h('div', { class: 'list' }, body.map(choreRow)) : h('p', { class: 'muted' }, 'ריק פה.')));
+      : body.length ? h('div', {}, body.map(taskRow)) : h('div', { class: 'card flat muted' }, 'ריק פה.'));
 }
 
 // Personal to-dos: private checklist. Daily ones reset every day and show a 14-day history.
@@ -204,7 +281,7 @@ async function personalList() {
     h('button', { class: 'btn small ghost', onclick: remove(it) }, ':i:x:'));
   return h('div', {},
     h('p', { class: 'muted small' }, 'רק את/ה רואה את הרשימה הזו. היא לא משפיעה על נקודות או על הטבלה.'),
-    h('div', { class: 'card hot' }, h('div', { class: 'row between' }, h('strong', {}, ':i:hand-heart: אחריות אישית השבוע'), h('span', {}, `${p.week.perfect_days}/${p.week.target} ימים מושלמים`)),
+    h('div', { class: 'card mint' }, h('div', { class: 'row between' }, h('strong', {}, ':i:hand-heart: אחריות אישית השבוע'), h('span', {}, `${p.week.perfect_days}/${p.week.target} ימים מושלמים`)),
       h('div', { class: 'meter' }, h('b', { style: { width: `${Math.min(100, Math.round((100 * p.week.perfect_days) / Math.max(1, p.week.target)))}%` } })),
       h('div', { class: 'muted small' }, `יום מושלם = כל המשימות היומיות סומנו. ${p.week.target} כאלה בשבוע = תג "אחריות אישית" (ציון לשבח, בלי נקודות).${p.badges ? ` כבר יש לך ${p.badges}.` : ''}`)),
     h('div', { class: 'card flat' }, h('h3', {}, 'כל יום'), daily.length ? h('div', { class: 'list' }, daily.map(row)) : h('p', { class: 'muted' }, 'למשל: להאכיל את הכלבים, שיעורי בית, לסמס לסבתא.')),
@@ -346,29 +423,32 @@ async function storeView() {
   const st = await api('/api/store');
   const m = me();
   const goalId = m.goal?.item.id;
-  return h('div', {}, header('החנות', h('span', { class: 'points' }, fmtPts(m.balance))),
+  const COLORS = ['yel', 'lav', 'mint', 'peach', 'sky', 'pink'];
+  const hint = (i) => (i.kind === 'swap' ? 'משתמשים ממסך המטלות, באישור הורה' : i.kind === 'request_pass' ? `לבקשה מההורים · יש לך ${m.passes}`
+    : i.kind === 'streak_freeze' ? `נוצלת לבד ביום שפספסת · יש לך ${m.freezes}` : i.needs_approval ? 'המימוש באישור הורה' : 'קונים ומממשים');
+  return h('div', {}, header(':i:storefront: חנות', h('span', { class: 'chip' }, ic('star', 'pt'), m.balance)),
     m.ban && h('div', { class: 'card warn flat' }, `:i:prohibit: החנות נעולה עד ${fmtDate(m.ban.until)}: ${m.ban.reason}`),
-    ...st.items.map((i) => h('div', { class: 'card' }, h('div', { class: 'chore' }, h('span', { class: 'ico' }, ic(i.icon)),
-      h('div', { class: 'grow' }, h('strong', {}, i.name), h('div', { class: 'muted small' },
-        i.kind === 'swap' ? 'קונים עכשיו · משתמשים ממסך המטלות (:i:arrows-clockwise:) באישור הורה' : i.kind === 'request_pass' ? `קונים עכשיו · משתמשים כששולחים בקשה. יש לך: ${m.passes}` : i.needs_approval ? 'קונים עכשיו · המימוש באישור הורה' : 'קונים ומממשים מיד'),
-      m.balance < i.price && h('div', { class: 'meter', style: { height: '10px', marginTop: '.3rem' } }, h('b', { style: { width: `${Math.round((100 * m.balance) / i.price)}%` } }))),
-      h('div', { class: 'stack', style: { alignItems: 'flex-end' } }, h('span', { class: 'points' }, i.price),
-        h('button', { class: 'btn small primary', disabled: m.balance < i.price || !!m.ban, onclick: async () => {
-          if (await confirmBox(`לקנות "${i.name}" ב-${i.price} נקודות?`, 'לקנות') && await act(() => api(`/api/store/${i.id}/buy`, { method: 'POST' }), 'נקנה! :i:confetti: מחכה לך ב"שלי"')) { boing('ding'); confetti(30); reload(); }
-        } }, 'לקנות'),
-        h('button', { class: `btn small ${goalId === i.id ? 'on' : 'ghost'}`, onclick: async () => (await act(() => api('/api/goal', { method: 'POST', body: { item_id: goalId === i.id ? null : i.id } }), goalId === i.id ? 'היעד בוטל' : ':i:target: יעד חיסכון נקבע')) && reload() }, ':i:target:'))))),
-    h('div', { class: 'card flat' }, h('h3', {}, ':i:backpack: שלי'),
+    m.goal && h('div', { class: 'card pink' }, h('h3', {}, ':i:target: החיסכון שלי'), savingsRing(m.goal)),
+    h('div', { class: 'grid2', style: { marginBottom: '.8rem' } }, st.items.map((i, n) => h('div', { class: `card item ${COLORS[n % COLORS.length]}`, style: i.kind === 'streak_freeze' ? { gridColumn: 'span 2' } : {} },
+      h('div', { class: 'em' }, ic(i.icon)), h('b', {}, i.name), h('div', { class: 'muted small' }, hint(i)),
+      h('div', { class: 'row', style: { justifyContent: 'center' } },
+        h('button', { class: 'btn', disabled: m.balance < i.price || !!m.ban, onclick: async () => {
+          if (await confirmBox(`לקנות "${i.name}" ב-${i.price} נקודות?`, 'לקנות') && await act(() => api(`/api/store/${i.id}/buy`, { method: 'POST' }), 'נקנה! מחכה לך ב"הזכויות שלי"')) { boing('ding'); confetti(30); reload(); }
+        } }, `${i.price} `, ic('star', 'pt')),
+        h('button', { class: `btn small ${goalId === i.id ? 'on' : 'ghost'}`, title: 'יעד חיסכון', onclick: async () => (await act(() => api('/api/goal', { method: 'POST', body: { item_id: goalId === i.id ? null : i.id } }), goalId === i.id ? 'היעד בוטל' : 'יעד חיסכון נקבע')) && reload() }, ic('target')))))),
+    h('div', { class: 'card lav' }, h('h3', {}, ':i:backpack: הזכויות שלי'),
       st.inventory.length ? h('div', { class: 'list' }, st.inventory.map((v) => h('div', { class: 'row between' },
         h('span', {}, `:i:${v.icon}: ${v.item_name}`),
         v.status === 'pending' ? h('span', { class: 'pill warn' }, 'מחכה לאישור הורה')
-          : v.status === 'used' ? h('span', { class: 'pill good' }, 'מומש :i:check:')
+          : v.status === 'used' ? h('span', { class: 'pill good' }, 'מומש')
             : v.kind === 'swap' ? h('span', { class: 'muted small' }, 'במסך המטלות :i:arrows-clockwise:')
               : v.kind === 'request_pass' ? h('span', { class: 'muted small' }, 'בבקשה מההורים :i:hand-waving:')
+                : v.kind === 'streak_freeze' ? h('span', { class: 'muted small' }, 'מוכנה ליום שתפספס/י :i:snowflake:')
                 : h('button', { class: 'btn small good', disabled: !!m.ban, onclick: async () => {
                   const x = await ask(`לממש: ${v.item_name}`, [{ name: 'note', label: 'מתי / פרטים (לא חובה)', placeholder: 'מוצאי שבת' }], v.needs_approval ? 'לבקש אישור' : 'לממש');
                   if (x && await act(() => api(`/api/inventory/${v.id}/use`, { method: 'POST', body: x }), v.needs_approval ? 'נשלח לאישור הורה :i:ticket:' : 'מומש! :i:confetti:')) reload();
-                } }, 'לממש')))) : h('p', { class: 'muted' }, 'עוד לא קנית כלום.')),
-    m.role === 'member' && h('div', { class: 'card hot' }, h('h3', {}, ':i:hand-waving: בקשה מההורים'),
+                } }, 'לממש')))) : h('p', { class: 'muted' }, 'עוד לא קנית כלום.'), h('div', { class: 'muted small' }, 'קנייה מיידית · מימוש זכות דורש אישור הורה')),
+    m.role === 'member' && h('div', { class: 'card yel' }, h('h3', {}, ':i:hand-waving: בקשה מההורים'),
       h('p', { class: 'muted small' }, `משהו שעולה להם כסף או זמן (לצאת עם חברים, הסעה...). עולה ${S.boot.settings.request_cost} נק׳ או כרטיס בקשה. אם נדחה — מקבלים בחזרה.`),
       h('button', { class: 'btn primary', disabled: !!m.ban, onclick: async () => {
         const v = await ask('בקשה מההורים', [{ name: 'text', label: 'מה מבקשים?', type: 'textarea' },
@@ -400,7 +480,7 @@ async function calendar() {
     const sched = cal.schedules.filter((s) => s.weekday === d.getDay());
     const ch = cal.chores.filter((c) => c.day === k);
     const isToday = k === S.boot.today;
-    return h('div', { class: `card flat ${isToday ? 'hot' : ''}` },
+    return h('div', { class: `card ${isToday ? 'yel' : 'flat'}` },
       h('div', { class: 'row between' }, h('strong', {}, fmtDay(k)), ch.length ? h('span', { class: 'muted small' }, `:i:broom: ${ch.filter((c) => c.status === 'approved').length}/${ch.length}`) : null),
       evs.map((e) => h('div', { class: 'row between' }, h('span', {}, `:i:calendar-blank: ${e.all_day ? '' : `${fmtTime(e.start_at)} `}${e.title}`),
         (e.created_by === me().id || isParent()) && h('button', { class: 'btn small ghost', onclick: async () => (await act(() => api(`/api/events/${e.id}`, { method: 'DELETE' }))) && reload() }, ':i:x:'))),
@@ -451,7 +531,7 @@ async function babyView() {
         b.caretakers.map((c) => h('tr', {}, h('td', {}, name(c)), parents.map((p) => h('td', {}, `${used(p.id, c)}/${b.usage.max}`)))))),
     ...b.shifts.map((s) => {
       const mineShift = s.assignee_id === m.id;
-      return h('div', { class: `card ${s.status === 'open' ? 'hot' : 'flat'}` },
+      return h('div', { class: `card ${s.status === 'open' ? 'yel' : 'flat'}` },
         h('div', { class: 'row between' }, h('strong', {}, `${fmtDate(s.start_at)} ${fmtTime(s.start_at)}–${fmtTime(s.end_at)}`), h('span', { class: 'points' }, `+${s.points}`)),
         h('div', { class: 'muted small' }, `${name(s.created_by)} ${s.reason === 'work' ? 'בעבודה' : 'יוצא/ת'}${s.note ? ` · ${s.note}` : ''} · `,
           s.status === 'open' ? 'פתוח, הראשון/ה שתופס/ת' : s.status === 'done' ? `בוצע ע״י ${name(s.assignee_id)} :i:check:` : `שובץ/ה: ${name(s.assignee_id)}`),
@@ -492,7 +572,7 @@ async function quests() {
   const mine = q.mine;
   const badges = me().badges;
   return h('div', {}, header('משימת הצד שלך :i:map-trifold:'),
-    mine ? h('div', { class: 'card hot' }, h('div', { class: 'chore' }, h('span', { class: 'ico' }, ic(mine.quest_icon)), h('div', { class: 'grow' }, h('strong', {}, mine.quest_text),
+    mine ? h('div', { class: 'card yel' }, h('div', { class: 'chore' }, h('span', { class: 'ico' }, ic(mine.quest_icon)), h('div', { class: 'grow' }, h('strong', {}, mine.quest_text),
       h('div', { class: 'muted small' }, 'סודית: אף אחד לא רואה מה קיבלת, רק אם סיימת.'))),
     mine.status === 'open' ? h('button', { class: 'btn primary', onclick: async () => {
       const v = await ask('סיימתי את משימת הצד', [{ name: 'proof_text', label: 'מה עשית?', type: 'textarea' }, { name: 'photo', label: 'תמונה (למשל שיעורי הבית)', type: 'file', accept: 'image/*' }], 'לשלוח לבדיקה');
@@ -508,13 +588,19 @@ async function quests() {
 let boardPeriod = 'week';
 async function board() {
   const lb = await api(`/api/leaderboard?period=${boardPeriod}`);
-  const medals = ['gold', 'silver', 'bronze'];
-  return h('div', {}, header('טבלת הבית :i:trophy:'),
+  const rows = lb.rows.map((r) => ({ ...r, avatar: JSON.parse(r.avatar) }));
+  const top = rows.slice(0, 3);
+  const max = Math.max(1, ...top.map((r) => r.earned));
+  const order = [top[1], top[0], top[2]].filter(Boolean); // podium: 2nd, 1st, 3rd
+  const bg = (r) => (r === top[0] ? 'var(--yel2)' : r === top[1] ? 'var(--lav)' : 'var(--mint)');
+  return h('div', {}, header(':i:trophy: דירוג', h('span', { class: 'chip' }, 'מתאפס בשבת')),
     h('div', { class: 'tabs' }, [['week', 'שבוע'], ['month', 'חודש'], ['year', 'שנה']].map(([k, t]) => h('button', { class: `btn small ${boardPeriod === k ? 'on' : ''}`, onclick: () => { boardPeriod = k; reload(); } }, t))),
-    h('p', { class: 'muted small' }, `נקודות שהורווחו (לא היתרה) · השבוע מתאפס בשבת · ${lb.from} עד ${lb.to}`),
-    ...lb.rows.map((r, i) => h('div', { class: `card ${i === 0 && r.earned ? 'hot' : ''}` }, h('div', { class: 'row between' },
-      h('div', { class: 'row' }, (medals[i] ? h('span', { class: `big medal ${medals[i]}` }, ic('medal')) : h('span', { class: 'big' }, `${i + 1}.`)), avatar({ ...r, avatar: JSON.parse(r.avatar) }, 40), h('strong', {}, r.display_name)),
-      h('span', { class: 'points big' }, r.earned)))));
+    h('div', { class: 'card peach' }, h('h3', {}, boardPeriod === 'week' ? 'פודיום השבוע' : boardPeriod === 'month' ? 'פודיום החודש' : 'פודיום השנה'),
+      h('div', { class: 'podium' }, order.map((r) => h('div', { style: { height: `${Math.max(18, Math.round((100 * r.earned) / max))}%`, background: bg(r) } },
+        h('b', {}, r === top[0] && r.earned ? ic('crown', 'pt') : null, ` ${r.earned}`), h('small', {}, r.display_name))))),
+    h('div', { class: 'card' }, rows.map((r, i) => h('div', { class: 'rank' }, h('span', { class: 'n' }, i + 1), avatar(r, 26), h('span', { class: 'grow', style: { fontWeight: 700 } }, r.display_name), h('b', {}, r.earned)))),
+    h('div', { class: 'card mint' }, h('h3', {}, ':i:bowl-food: פרס השבוע'), h('div', { class: 'small' }, 'המנצח/ת בוחר/ת ארוחת ערב שאחד ההורים מכין')),
+    h('p', { class: 'muted small center' }, `נקודות שהורווחו, לא היתרה · ${lb.from} עד ${lb.to}`));
 }
 
 // ---------------- more ----------------

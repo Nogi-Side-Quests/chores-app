@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS store_items (
   name TEXT NOT NULL,
   icon TEXT NOT NULL DEFAULT 'gift',
   price INTEGER NOT NULL,
-  kind TEXT NOT NULL DEFAULT 'reward' CHECK (kind IN ('reward','swap','request_pass')),
+  kind TEXT NOT NULL DEFAULT 'reward' CHECK (kind IN ('reward','swap','request_pass','streak_freeze')),
   needs_approval INTEGER NOT NULL DEFAULT 1,  -- does USING it need a parent's OK (buying never does)
   active INTEGER NOT NULL DEFAULT 1
 );
@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS inventory (
   item_id INTEGER REFERENCES store_items(id) ON DELETE SET NULL,
   item_name TEXT NOT NULL,
   icon TEXT NOT NULL DEFAULT 'gift',
-  kind TEXT NOT NULL CHECK (kind IN ('reward','swap','request_pass')),
+  kind TEXT NOT NULL CHECK (kind IN ('reward','swap','request_pass','streak_freeze')),
   needs_approval INTEGER NOT NULL DEFAULT 1,
   purchase_id INTEGER,
   status TEXT NOT NULL DEFAULT 'owned' CHECK (status IN ('owned','pending','used')),
@@ -156,6 +156,13 @@ CREATE TABLE IF NOT EXISTS inventory (
   requested_at TEXT,
   decided_by INTEGER,
   decided_at TEXT
+);
+-- Days a bought "streak freeze" covered: a missed day that doesn't break the streak.
+CREATE TABLE IF NOT EXISTS streak_freezes (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  inventory_id INTEGER,
+  PRIMARY KEY (user_id, day)
 );
 CREATE TABLE IF NOT EXISTS goals (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

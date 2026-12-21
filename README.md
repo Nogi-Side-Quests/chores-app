@@ -1,6 +1,6 @@
 # הבית המשובש — family chores app
 
-A chores, points and household-logistics app for one family: a **phone app** (installable on Android), the same thing as a **website**, and a separate **web-only admin panel**. Hebrew, right-to-left, with a crooked "wonky house" game look that straightens itself as chores get done.
+A chores, points and household-logistics app for one family: a **phone app** (installable on Android), the same thing as a **website**, and a separate **web-only admin panel**. Hebrew, right-to-left, with a warm storybook look: pastel cards, levels and XP, and **Pirur**, the house gremlin, who sits in the living room and is calm while the house is tidy and turns furious as chores pile up.
 
 Everything in the spec is in this one build. Defaults that the spec left open are listed under [Decisions I made for you](#decisions-i-made-for-you); every number is editable in the admin panel.
 
@@ -22,7 +22,7 @@ npm start
 2. Downloads the code, on the `dev` branch.
 3. Enters the folder.
 4. Installs the exact dependency versions pinned in `package-lock.json` (6 libraries, listed below).
-5. Runs the 15 rule tests (points, overdue ladder, baby-duty limits, bounties, streaks, quests…). All should say `ok`.
+5. Runs the 18 rule tests (points, overdue ladder, baby-duty limits, bounties, streaks, quests…). All should say `ok`.
 6. Creates the **admin login** for the web panel. It asks for the password on the terminal, so it never lands in your shell history or in git. The first run also creates the database with the six family members, default chores, store and side quests.
 7. Starts the server on port 8080.
 
@@ -52,7 +52,9 @@ On each phone: open the address in Chrome → menu ⋮ → **Install app** (or "
 | Phone app | **PWA** (Progressive Web App) | One codebase is the website *and* the Android app. Installs from Chrome, keeps working on flaky Wi-Fi, updates instantly without an app store. |
 | Push | **Web Push (VAPID)** via `web-push` | Open standard. No Google Firebase account or SDK. Keys are generated on first run into `data/vapid.json`. |
 | Front end | **Plain JavaScript modules, no framework, no build step** | Nothing to compile. You can read and edit any screen directly in `public/`. |
-| Icons | **Phosphor Icons** (MIT), served from `public/vendor/phosphor/` | A consistent, polished icon set instead of emoji. Served from your own server, so the strict security policy (no third-party hosts) still holds. |
+| Icons | **Phosphor Icons**, fill weight (MIT), served from `public/vendor/phosphor/` | A consistent, polished icon set instead of emoji. Served from your own server, so the strict security policy (no third-party hosts) still holds. |
+| Font | **Rubik** (SIL Open Font License), Hebrew + Latin, served from `public/vendor/rubik/` | Rounded and friendly, made with Hebrew support. Self-hosted for the same reason. |
+| Art | `public/art/`: the living room and Pirur (calm and furious) | Your own Nano Banana images from the design preview. Swap a file to change the art; the names stay the same. |
 | Logins | `bcryptjs` password hashes + random session tokens in httpOnly cookies | Passwords are never stored in plain text; page scripts can't read the session. |
 | Photos | `multer` | Photo-proof uploads, stored in `data/uploads/`, viewable only by signed-in family members. |
 
@@ -81,6 +83,7 @@ server/
     bounties.js     favor bounties
     social.js       leaderboards, dinner winner, side quests + badges, suggestion & complaint boxes, penalties
     personal.js     private personal to-dos, their history, the weekly "personal responsibility" badge
+  (social.js also holds levels/XP; chores.js holds the streak freeze and the week strip)
   routes/api.js     JSON API for the phone app
   routes/admin.js   JSON API for the admin panel
 public/
@@ -121,9 +124,11 @@ Anything that costs points (store, request, bounty) takes the points immediately
 | Default house chores | Dishwasher in/out, set/clear table, living-room clutter, trash, hang laundry, fold laundry, rooms, floor, bathroom. Mostly on Gefen and Ariel, with Nogi and Lia in for fairness. |
 | Roles earn points | A role is a daily chore that belongs to someone. Seeded: dog care for Nogi, 5/day. |
 | Mystery chore | Daily, random from chores not already on today's list, ×2 points, first to grab. Vanishes at midnight with no penalty. |
-| House mood | Computed from today's chores (done / waiting / late). Drives the house drawing: the roof slips and the chimney tilts as things go undone. |
+| House mood + Pirur | A 0-100 score from today's chores that are already due: done, waiting for approval, or late. Chores due later today don't count yet, so the morning starts calm. On the home screen the living room dims as the score drops, and Pirur swaps from calm to furious below 45, with a speech bubble. |
+| Levels and XP | XP = every point ever earned from the house (the same "earned" points as the leaderboard), so spending never lowers a level. Level 1 needs 100 XP, each next level 50 more, with a title every two levels. The home screen shows the XP bar and this week's days (done, frozen, today). |
+| Streak freeze | A store item (50). If you miss a day while a streak is going, one freeze is used automatically the next morning and the streak survives. The frozen day doesn't add to the streak; it just doesn't break it. |
 | Overdue ladder | 1) At the deadline: reminder push. 2) 60 min later: up for grabs; anyone else can take it and earn it; the owner forfeits. 3) 12 h after the deadline, **only if nobody grabbed it**: the chore's points are deducted from the owner. |
-| Store | Small treat 30, movie night 100, big reward 300, chore swap 40, request pass 60. **Buying is instant:** points leave and the item lands in the kid's "שלי" (mine) list. **Using it is what a parent approves:** the kid taps "לממש" (use), adds when, and a parent says yes or not now. A "not now" costs nothing; the privilege stays theirs. Items, prices and "using needs approval" are editable per item. |
+| Store | Small treat 30, movie night 100, big reward 300, chore swap 40, request pass 60, streak freeze 50. **Buying is instant:** points leave and the item lands in the kid's "שלי" (mine) list. **Using it is what a parent approves:** the kid taps "לממש" (use), adds when, and a parent says yes or not now. A "not now" costs nothing; the privilege stays theirs. Items, prices and "using needs approval" are editable per item. |
 | Requests | Pay `request_cost` points or use an owned request pass; a parent approves or declines with an answer; a decline refunds the points or returns the pass. |
 | Savings goal | 🎯 on any store item → progress bar on the home screen. |
 | Calendar | Two-week view: family events, baby-duty shifts, chore counts, and everyone's weekly work/school hours. Each person edits their own hours; parents can edit anyone's. |
@@ -151,6 +156,8 @@ These were open in the spec. All are settings or one-line changes:
 - **Shift swaps** use the same rule and price, and re-check the 2-day and work-hours limits before they go through.
 - **Side quests:** members only (toggle `side_quests_for_parents`); 0 points each (badge only) plus the monthly boost (`side_quest_points` to change).
 - **Using a store privilege** needs parent approval (movie night, treat, big reward, swap); the request pass is "used" by sending a request, which a parent answers anyway.
+- **Levels:** 100 XP for level 2, then 50 more per level; titles change every two levels.
+- **Pirur turns furious** below a house mood of 45.
 - **Personal responsibility badge:** 6 perfect days out of 7 (`personal_badge_days`), so one slip doesn't cost the week.
 - **Schedules:** blocks marked work, school or other all block baby duty.
 
@@ -164,5 +171,5 @@ These were open in the spec. All are settings or one-line changes:
 
 - No license file. The repo is public, so pick one (MIT, AGPL…) when you decide.
 - Silly sounds are generated tones (Web Audio). Real sound effects can be dropped in later.
-- Avatars are a coloured blob with googly eyes and a hat; custom drawn avatars (or the gremlin from the preview) would be a design pass.
-- Not yet tried on the actual phones. Tested: the 15 rule tests, the API end to end, and every screen rendering in a headless browser DOM.
+- Avatars are each person's initial in a circle of their colour. Real profile pictures would be a later addition.
+- Not yet tried on the actual phones. Tested: the 18 rule tests, the API end to end, and every screen rendering in a headless browser DOM.

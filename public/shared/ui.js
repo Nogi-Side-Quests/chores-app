@@ -1,11 +1,11 @@
 // Tiny UI kit, no framework and no build step: h() builds DOM, plus toasts, modals,
 // confetti, a silly "boing" sound and the goofy avatars.
-// Icons: Phosphor Icons (MIT, vendored in /vendor/phosphor). In any text passed to h(),
+// Icons: Phosphor Icons, fill weight (MIT, vendored in /vendor/phosphor). In any text passed to h(),
 // ":i:name:" becomes that icon, e.g. "Saved :i:check:".
 
 export const ic = (name, cls = '') => {
   const el = document.createElement('i');
-  el.className = `ph ph-${/^[a-z0-9-]+$/.test(name || '') ? name : 'star'}${cls ? ` ${cls}` : ''}`;
+  el.className = `ph-fill ph-${/^[a-z0-9-]+$/.test(name || '') ? name : 'star'}${cls ? ` ${cls}` : ''}`;
   el.setAttribute('aria-hidden', 'true');
   return el;
 };
@@ -94,6 +94,18 @@ export async function ask(title, fields, okLabel = 'שמירה') {
   return out;
 }
 
+// A sheet of big choices; resolves to the chosen key, or null.
+export function choose(title, options) {
+  return new Promise((resolve) => {
+    const close = (v) => { wrap.remove(); resolve(v); };
+    const wrap = h('div', { class: 'modal-bg', onclick: (e) => e.target === wrap && close(null) },
+      h('div', { class: 'modal wobble-in' }, h('h3', {}, title),
+        h('div', { class: 'grid2' }, options.map(([key, icon, label]) =>
+          h('button', { class: 'card item flat choice', onclick: () => close(key) }, h('span', { class: 'em' }, ic(icon)), h('b', {}, label))))));
+    document.body.append(wrap);
+  });
+}
+
 export const confirmBox = (text, label = 'כן') => modal(text, h('p', {}, ''), [{ label, kind: 'primary' }]);
 
 // ---------- fun ----------
@@ -129,30 +141,13 @@ export function boing(kind = 'boing') {
   } catch { /* sound is optional */ }
 }
 
-const HATS = {
-  crown: '<path d="M18 14 L24 4 L32 12 L40 4 L46 14 Z" fill="#ffd34d" stroke="#000" stroke-width="2"/>',
-  cap: '<path d="M14 16 Q32 0 50 16 L58 16 L58 19 L14 19 Z" fill="#2b2b2b"/>',
-  horns: '<path d="M18 14 L14 2 L24 11 Z M46 14 L50 2 L40 11 Z" fill="#ff9be0" stroke="#000" stroke-width="2"/>',
-  bow: '<path d="M32 12 L20 4 L20 18 Z M32 12 L44 4 L44 18 Z" fill="#ff5c8a" stroke="#000" stroke-width="2"/><circle cx="32" cy="12" r="3" fill="#000"/>',
-  propeller: '<rect x="30" y="4" width="4" height="10" fill="#000"/><ellipse cx="32" cy="4" rx="13" ry="3" fill="#5aa9ff" stroke="#000" stroke-width="2"/>',
-  antenna: '<path d="M26 14 L20 2 M38 14 L44 2" stroke="#000" stroke-width="2"/><circle cx="20" cy="2" r="3" fill="#3ddc97"/><circle cx="44" cy="2" r="3" fill="#ffb020"/>',
-};
-
+// Avatar: the person's initial in a soft circle of their colour (set in the admin panel).
 export function avatar(user, size = 44, extra = '') {
-  const a = user?.avatar || {};
-  const id = user?.id || 1;
-  const tilt = (id * 37) % 14 - 7;
-  const look = [[-2, 0], [2, 1], [0, -2], [1, 2], [-1, -1], [2, -1]][id % 6]; // where the pupils point
-  const mouth = ['M24 46 Q32 53 40 46', 'M25 47 Q32 50 39 45', 'M26 46 L38 46', 'M24 45 Q32 54 40 45 Z', 'M26 48 Q32 44 38 48', 'M25 46 Q29 50 32 46 Q35 50 39 46'][id % 6];
-  const wrap = h('span', { class: `avatar ${extra}`, title: user?.display_name || '', style: { width: `${size}px`, height: `${size}px`, '--tilt': `${tilt}deg` } });
-  const color = /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : '#9b5cff';
-  wrap.innerHTML = `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">
-    <path d="M8 34 Q6 14 30 12 Q58 10 56 36 Q58 58 32 58 Q6 60 8 34 Z" fill="${color}" stroke="#141019" stroke-width="3"/>
-    ${HATS[a.hat] || ''}
-    <circle cx="24" cy="33" r="7" fill="#fff" stroke="#141019" stroke-width="2.5"/><circle cx="41" cy="31" r="8" fill="#fff" stroke="#141019" stroke-width="2.5"/>
-    <circle cx="${24 + look[0]}" cy="${33 + look[1]}" r="3" fill="#141019"/><circle cx="${41 + look[0]}" cy="${31 + look[1]}" r="3.4" fill="#141019"/>
-    <path d="${mouth}" fill="${mouth.endsWith('Z') ? '#141019' : 'none'}" stroke="#141019" stroke-width="3" stroke-linecap="round"/></svg>`;
-  return wrap;
+  const color = /^#[0-9a-f]{6}$/i.test(user?.avatar?.color || '') ? user.avatar.color : '#d99a9a';
+  return h('span', {
+    class: `avatar ${extra}`, title: user?.display_name || '',
+    style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.44)}px`, background: `${color}66` },
+  }, (user?.display_name || '?').trim().charAt(0));
 }
 
 // ---------- formatting ----------

@@ -167,3 +167,18 @@ export function liftBan(ctx, parent, penaltyId) {
   requireParent(parent);
   ctx.db.prepare("UPDATE penalties SET lifted=1 WHERE id=? AND kind='ban'").run(penaltyId);
 }
+
+// ---------- levels ----------
+// XP = every point ever earned from the house (the same "earned" rows as the leaderboard),
+// so spending never lowers a level. Level 1 needs 100 XP, each next level 50 more.
+const TITLES = ['מתחיל/ה', 'עוזר/ת', 'מסדר/ת', 'מנקה מתחיל/ה', 'מנקה מנוסה', 'שומר/ת הבית', 'אלוף/ת הסדר', 'מאסטר/ית הבית', 'אגדה של הבית'];
+export function levelInfo(xp) {
+  let level = 1;
+  let need = 100;
+  let into = Math.max(0, xp);
+  while (into >= need) { into -= need; level++; need += 50; }
+  return { xp, level, into, need, title: TITLES[Math.min(TITLES.length - 1, Math.floor((level - 1) / 2))] };
+}
+export function lifetimeXp(db, userId) {
+  return db.prepare("SELECT COALESCE(SUM(amount),0) AS x FROM ledger WHERE user_id=? AND status='approved' AND counts_earned=1").get(userId).x;
+}

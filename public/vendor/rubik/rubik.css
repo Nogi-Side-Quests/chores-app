@@ -1,0 +1,57 @@
+/* rubik-hebrew-400-normal */
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(./rubik-hebrew-400-normal.woff2) format('woff2');
+}/* rubik-latin-400-normal */
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(./rubik-latin-400-normal.woff2) format('woff2');
+}/* rubik-hebrew-500-normal */
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url(./rubik-hebrew-500-normal.woff2) format('woff2');
+}/* rubik-latin-500-normal */
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url(./rubik-latin-500-normal.woff2) format('woff2');
+}/* rubik-hebrew-700-normal */
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(./rubik-hebrew-700-normal.woff2) format('woff2');
+}/* rubik-latin-700-normal */
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url(./rubik-latin-700-normal.woff2) format('woff2');
+}/* rubik-hebrew-900-normal */
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 900;
+  src: url(./rubik-hebrew-900-normal.woff2) format('woff2');
+}/* rubik-latin-900-normal */
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 900;
+  src: url(./rubik-latin-900-normal.woff2) format('woff2');
+}

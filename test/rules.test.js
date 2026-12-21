@@ -239,3 +239,52 @@ test('personal to-dos: private daily check-offs with history, no points, honorab
   assert.equal(balance(db, u.nogi.id), 0, 'the badge gives no points');
   assert.equal(social.leaderboard(ctx, 'week').rows.find((r) => r.id === u.nogi.id).earned, 0);
 });
+
+test('levels: XP from earned points, spending never lowers a level', () => {
+  assert.deepEqual(social.levelInfo(0), { xp: 0, level: 1, into: 0, need: 100, title: 'מתחיל/ה' });
+  assert.equal(social.levelInfo(100).level, 2);
+  assert.equal(social.levelInfo(249).level, 2);
+  assert.equal(social.levelInfo(250).level, 3);
+  const { ctx, u, db } = setup();
+  const id = chores.assignChore(ctx, u.orly, { title: 'x', points: 20, assignee_id: u.gefen.id });
+  chores.submitChore(ctx, u.gefen, id);
+  chores.approveChore(ctx, u.orly, id);
+  assert.equal(social.lifetimeXp(db, u.gefen.id), 20);
+  addLedger(ctx, { userId: u.gefen.id, amount: 50, kind: 'admin_adjust' }); // not earned: no XP
+  store.buy(ctx, u.gefen, db.prepare('SELECT id FROM store_items WHERE price=30').get().id);
+  assert.equal(social.lifetimeXp(db, u.gefen.id), 20, 'spending and admin fixes never change XP');
+});
+
+test('streak freeze: bought in the store, used automatically on a missed day', () => {
+  const { ctx, u, db, setNow } = setup();
+  const doDay = (day) => {
+    setNow(`${day}T12:00:00+02:00`);
+    const id = chores.assignChore(ctx, u.orly, { title: day, points: 10, assignee_id: u.ariel.id });
+    chores.submitChore(ctx, u.ariel, id);
+    chores.approveChore(ctx, u.orly, id);
+  };
+  doDay('2026-12-14'); doDay('2026-12-15'); doDay('2026-12-16');
+  addLedger(ctx, { userId: u.ariel.id, amount: 50, kind: 'admin_adjust' });
+  const freeze = db.prepare("SELECT * FROM store_items WHERE kind='streak_freeze'").get();
+  store.buy(ctx, u.ariel, freeze.id);
+  assert.throws(() => store.useItem(ctx, u.ariel, db.prepare("SELECT id FROM inventory WHERE kind='streak_freeze'").get().id), /לבד/);
+  // 17th missed; on the morning of the 18th the freeze covers it
+  setNow('2026-12-18T07:00:00+02:00');
+  chores.applyStreakFreezes(ctx);
+  doDay('2026-12-18');
+  assert.equal(chores.streakFor(db, u.ariel.id, '2026-12-18'), 4, 'streak survives the frozen day');
+  assert.equal(db.prepare("SELECT status FROM inventory WHERE kind='streak_freeze'").get().status, 'used');
+  // no freeze left: the next miss breaks it
+  setNow('2026-12-20T07:00:00+02:00');
+  chores.applyStreakFreezes(ctx);
+  doDay('2026-12-20');
+  assert.equal(chores.streakFor(db, u.ariel.id, '2026-12-20'), 1);
+});
+
+test('house mood: calm before anything is due, drops with overdue chores', () => {
+  const { ctx, u, advance } = setup('2026-12-20T08:00:00+02:00');
+  chores.assignChore(ctx, u.orly, { title: 'evening', points: 10, assignee_id: u.gefen.id, due_at: '2026-12-20T20:00:00+02:00' });
+  assert.ok(chores.houseMood(ctx).score >= 60, 'nothing due yet: calm');
+  advance(13 * 60);
+  assert.ok(chores.houseMood(ctx).score < 45, 'past due and not done: Pirur gets angry');
+});

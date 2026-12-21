@@ -1,5 +1,5 @@
 // Chores: daily generation, assigning, doing, approving, overdue escalation, streaks, mood.
-import { dayKey, atLocal, addDays, weekdayOf } from '../time.js';
+import { dayKey, atLocal, addDays, weekdayOf, weekStart } from '../time.js';
 import {
   fail, getSettings, addLedger, approveLedger, voidLedger, feed, nameOf, parentIds, memberIds,
   requireParent, deduct, nowIso, job, getUser,
@@ -129,19 +129,58 @@ export function logBonus(ctx, user, { title, points, note, photoPath }) {
   return id;
 }
 
+// A day "counts" when the person finished at least one house chore and missed none.
+function dayCounts(db, userId, d) {
+  const did = db.prepare("SELECT 1 FROM chores WHERE assignee_id=? AND done_day=? AND status IN ('submitted','approved') AND kind <> 'personal' LIMIT 1").get(userId, d);
+  // Personal to-dos don't count (they'd make the streak free to farm).
+  const missed = db.prepare(`SELECT 1 FROM chores WHERE day=? AND kind NOT IN ('mystery','personal') AND (
+      (status='expired' AND original_assignee_id=?) OR (grabbed_by IS NOT NULL AND original_assignee_id=? AND assignee_id<>?)) LIMIT 1`).get(d, userId, userId, userId);
+  return !!did && !missed;
+}
+
+// Consecutive counting days ending at endDay. A day covered by a streak freeze is skipped
+// over: it doesn't add to the streak, but it doesn't break it either.
 export function streakFor(db, userId, endDay, maxDays = 120) {
   let streak = 0;
   let d = endDay;
-  // Personal to-dos don't count toward the streak (they'd make it free to farm).
-  const did = db.prepare("SELECT 1 FROM chores WHERE assignee_id=? AND done_day=? AND status IN ('submitted','approved') AND kind <> 'personal' LIMIT 1");
-  const missed = db.prepare(`SELECT 1 FROM chores WHERE day=? AND kind <> 'mystery' AND (
-      (status='expired' AND original_assignee_id=?) OR (grabbed_by IS NOT NULL AND original_assignee_id=? AND assignee_id<>?)) LIMIT 1`);
+  const frozen = db.prepare('SELECT 1 FROM streak_freezes WHERE user_id=? AND day=?');
   for (let i = 0; i < maxDays; i++) {
-    if (!did.get(userId, d) || missed.get(d, userId, userId, userId)) break;
-    streak++;
+    if (dayCounts(db, userId, d)) streak++;
+    else if (!frozen.get(userId, d)) break;
     d = addDays(d, -1);
   }
   return streak;
+}
+
+// Each morning: anyone who missed yesterday, had a streak going, and owns a streak freeze
+// uses one automatically, so the streak survives.
+export function applyStreakFreezes(ctx) {
+  const yesterday = addDays(dayKey(ctx.now()), -1);
+  return job(ctx, `freeze:${yesterday}`, () => {
+    const { db } = ctx;
+    for (const uid of memberIds(db)) {
+      if (dayCounts(db, uid, yesterday)) continue;
+      if (db.prepare('SELECT 1 FROM streak_freezes WHERE user_id=? AND day=?').get(uid, yesterday)) continue;
+      if (streakFor(db, uid, addDays(yesterday, -1)) === 0) continue;
+      const inv = db.prepare("SELECT * FROM inventory WHERE user_id=? AND kind='streak_freeze' AND status='owned' ORDER BY id LIMIT 1").get(uid);
+      if (!inv) continue;
+      db.prepare("UPDATE inventory SET status='used', use_note=?, requested_at=?, decided_at=? WHERE id=?").run(yesterday, nowIso(ctx), nowIso(ctx), inv.id);
+      db.prepare('INSERT INTO streak_freezes (user_id, day, inventory_id) VALUES (?,?,?)').run(uid, yesterday, inv.id);
+      ctx.notify([uid], { title: 'הקפאת הרצף נוצלה', body: 'פספסת אתמול, והרצף שלך נשמר', url: '/app/#home' });
+    }
+  });
+}
+
+// The current week (from the reset day), one entry per day: did this person "count" that day?
+export function weekStrip(ctx, userId) {
+  const s = getSettings(ctx.db);
+  const today = dayKey(ctx.now());
+  const start = weekStart(today, s.week_reset_day);
+  const frozen = ctx.db.prepare('SELECT 1 FROM streak_freezes WHERE user_id=? AND day=?');
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = addDays(start, i);
+    return { day: d, today: d === today, future: d > today, done: d <= today && dayCounts(ctx.db, userId, d), frozen: !!frozen.get(userId, d) };
+  });
 }
 
 export function approveChore(ctx, parent, id, { points = null } = {}) {
@@ -219,15 +258,19 @@ export function escalateOverdue(ctx) {
   }
 }
 
+// House mood 0-100 for today. Only chores that are already due (or already done) count,
+// so the house isn't "messy" at 8 AM just because the evening dishes aren't done yet.
 export function houseMood(ctx) {
   const today = dayKey(ctx.now());
-  const rows = ctx.db.prepare("SELECT status, due_at FROM chores WHERE day=? AND kind NOT IN ('bonus','personal') AND status <> 'cancelled'").all(today);
   const now = ctx.now().toISOString();
+  const rows = ctx.db.prepare("SELECT status, due_at FROM chores WHERE day=? AND kind NOT IN ('bonus','personal','mystery') AND status <> 'cancelled'").all(today);
   const total = rows.length;
   const approved = rows.filter((r) => r.status === 'approved').length;
   const submitted = rows.filter((r) => r.status === 'submitted').length;
   const overdue = rows.filter((r) => (r.status === 'open' && r.due_at && r.due_at < now) || r.status === 'expired').length;
-  const score = total === 0 ? 70 : Math.max(0, Math.min(100, Math.round(25 + (75 * (approved + 0.6 * submitted)) / total - 12 * overdue)));
+  const due = rows.filter((r) => r.status !== 'open' || (r.due_at && r.due_at < now)).length;
+  const score = due === 0 ? 70
+    : Math.max(0, Math.min(100, Math.round(30 + (70 * (approved + 0.6 * submitted)) / due - 10 * overdue)));
   const levels = [
     [85, 'הבית זורח', 'house-line'], [65, 'הבית מחייך', 'smiley'], [45, 'הבית קצת עקום', 'smiley-meh'],
     [25, 'הבית מתנדנד', 'smiley-nervous'], [0, 'הבית מתפרק!', 'smiley-melting'],
